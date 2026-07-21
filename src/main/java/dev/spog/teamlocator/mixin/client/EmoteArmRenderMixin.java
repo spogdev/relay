@@ -33,9 +33,14 @@ public abstract class EmoteArmRenderMixin {
             return;
         }
         // Shared method: every model in the game runs through here, so narrow to the player's.
-        if (!(((Object) this) instanceof PlayerModel model)) {
+        if (!(((Object) this) instanceof PlayerModel)) {
             return;
         }
-        EmoteRenderer.renderArm(matrices, consumer, light, overlay, model.body);
+        // ...and to the specific player whose arm was just hidden. Without this the jointed arm was
+        // drawn for every player on screen, on top of their still-visible vanilla arm.
+        if (!EmoteRenderer.shouldRenderArm()) {
+            return;
+        }
+        EmoteRenderer.renderArm(matrices, consumer, light, overlay);
     }
 }

@@ -42,6 +42,9 @@ public abstract class EmoteArmMixin extends HumanoidModel<AvatarRenderState> {
             at = @At("TAIL"))
     private void relay$hideArmWhileEmoting(AvatarRenderState state, CallbackInfo ci) {
         boolean emoting = EmoteRenderer.appliesTo(state) && EmoteState.isEmoting();
+        // Hand the decision to the render pass, which sees no render state and otherwise cannot
+        // tell whose model it is about to draw.
+        EmoteRenderer.setArmHidden(emoting);
         // The sleeve is a separate part from the arm, so both have to go or the outer skin layer
         // would hang in the air where the arm used to be.
         this.rightArm.visible = !emoting;

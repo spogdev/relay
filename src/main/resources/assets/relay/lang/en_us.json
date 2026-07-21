@@ -5,6 +5,7 @@
   "key.relay.toggle_hud": "Toggle HUD",
   "key.relay.toggle_in_world_icons": "Toggle In-World Icons",
   "key.relay.map_ping": "Place Ping",
+  "key.relay.emote": "Emote (prototype)",
   "key.category.relay.main": "Relay",
   "relay.config.title": "Relay Config",
   "relay.config.active_list": "Active List",

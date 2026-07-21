@@ -58,6 +58,8 @@ public class TeamLocatorClient implements ClientModInitializer {
     private static KeyMapping configKey;
     private static KeyMapping hudToggleKey;
     private static KeyMapping inWorldIconsToggleKey;
+    /** Prototype: toggles a hardcoded bent-arm pose on the local player. Client-only, unshared. */
+    private static KeyMapping emoteKey;
     private int positionTickCounter;
 
     /**
@@ -87,6 +89,8 @@ public class TeamLocatorClient implements ClientModInitializer {
                 "key.relay.toggle_in_world_icons", InputConstants.Type.KEYSYM, unbound, category));
         mapPingKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
                 "key.relay.map_ping", InputConstants.Type.KEYSYM, unbound, category));
+        emoteKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+                "key.relay.emote", InputConstants.Type.KEYSYM, unbound, category));
 
         HudElementRegistry.addLast(TeamHud.ID, new TeamHud(CONFIG));
 
@@ -107,6 +111,7 @@ public class TeamLocatorClient implements ClientModInitializer {
         ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> client.execute(() -> {
             ClientState.reset();
             PingState.reset();
+            dev.spog.teamlocator.client.emote.EmoteState.reset();
             // A new connection means the relay holds no armor for us; re-send on the next tick.
             ARMOR_REPORTER.reset();
             // Restore this server's remembered active list before connecting, so the very first
@@ -117,6 +122,7 @@ public class TeamLocatorClient implements ClientModInitializer {
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> client.execute(() -> {
             ClientState.reset();
             PingState.reset();
+            dev.spog.teamlocator.client.emote.EmoteState.reset();
             // Leaving a server: the server list is unreachable at the menu, so fall back to GLOBAL
             // without touching serverModes — the next join restores that server's own choice. Done
             // explicitly rather than via onScopeChanged() because getCurrentServer() may still be
@@ -135,6 +141,9 @@ public class TeamLocatorClient implements ClientModInitializer {
             }
             while (mapPingKey.consumeClick()) {
                 placeMapPing(client);
+            }
+            while (emoteKey.consumeClick()) {
+                dev.spog.teamlocator.client.emote.EmoteState.toggle();
             }
             while (configKey.consumeClick()) {
                 client.setScreen(new TeamLocatorConfigScreen(null, CONFIG));

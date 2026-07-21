@@ -78,8 +78,10 @@ public final class JointedArm {
      */
     public static JointedArm create(boolean left, boolean slim) {
         float width = slim ? 3.0f : 4.0f;
-        // Vanilla insets the slim arm by 1px so it still hangs off the shoulder correctly.
-        float x0 = slim && left ? -1.0f : slim ? -2.0f : -1.0f;
+        // Box origins, read from PlayerModel.createMesh rather than derived: the left arm sits at
+        // -1 in both variants, while the right slim arm is pushed out to -2 so its narrower box
+        // still meets the shoulder. Deriving this by mirroring gets the slim right arm wrong.
+        float x0 = left ? -1.0f : (slim ? -2.0f : -1.0f);
         int armU = left ? LEFT_ARM_U : RIGHT_ARM_U;
         int armV = left ? LEFT_ARM_V : RIGHT_ARM_V;
         int sleeveU = left ? LEFT_SLEEVE_U : RIGHT_SLEEVE_U;

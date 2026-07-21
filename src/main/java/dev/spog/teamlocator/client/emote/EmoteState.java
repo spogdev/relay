@@ -4,21 +4,18 @@ import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
 
 /**
- * Whether the local player is currently emoting. Client-only and deliberately trivial for the
- * prototype: one flag, no relay traffic, nobody else can see it.
+ * Whether the local player is emoting, and how far into the loop they are.
  *
- * <p>The point of this stage is to answer one question — does a two-segment limb look acceptable
- * with a real skin on it — before any effort goes into choreography or networking. So the pose is a
- * single hardcoded bend rather than an animation.
+ * <p>Client-only: nothing here is sent anywhere, so nobody else sees the emote yet.
+ *
+ * <p>Time is tracked as a wall-clock start stamp rather than a tick counter so the animation runs at
+ * a real-world rate regardless of frame rate, and so the renderer can sample it without needing a
+ * tick hook of its own.
  */
 @Environment(EnvType.CLIENT)
 public final class EmoteState {
-    /** Elbow bend held while emoting, in degrees. 90 is the clearest test of whether a bend reads. */
-    public static final float TEST_ELBOW_DEGREES = 90.0f;
-    /** Shoulder pitch while emoting, in degrees; lifts the upper arm so the bend is side-on. */
-    public static final float TEST_SHOULDER_DEGREES = -60.0f;
-
     private static volatile boolean emoting;
+    private static volatile long startedAtMillis;
 
     private EmoteState() {
     }
@@ -29,9 +26,19 @@ public final class EmoteState {
 
     public static void toggle() {
         emoting = !emoting;
+        if (emoting) {
+            // Restart from the top so the loop always begins at its neutral opening pose rather
+            // than wherever the previous run happened to stop.
+            startedAtMillis = System.currentTimeMillis();
+        }
     }
 
-    /** Clears the pose — called on disconnect so it cannot persist into the next world. */
+    /** Milliseconds since the emote started; 0 when not emoting. */
+    public static long elapsedMillis() {
+        return emoting ? System.currentTimeMillis() - startedAtMillis : 0L;
+    }
+
+    /** Clears the pose — called on connect and disconnect so it cannot persist into a new world. */
     public static void reset() {
         emoting = false;
     }

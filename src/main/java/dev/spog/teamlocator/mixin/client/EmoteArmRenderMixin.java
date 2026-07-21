@@ -36,11 +36,11 @@ public abstract class EmoteArmRenderMixin {
         if (!(((Object) this) instanceof PlayerModel)) {
             return;
         }
-        // ...and to the specific player whose arm was just hidden. Without this the jointed arm was
-        // drawn for every player on screen, on top of their still-visible vanilla arm.
-        if (!EmoteRenderer.shouldRenderArm()) {
+        // ...and to the specific player whose arms were just hidden. Without this the jointed arms
+        // were drawn for every player on screen, on top of their still-visible vanilla ones.
+        if (!EmoteRenderer.shouldRenderArms()) {
             return;
         }
-        EmoteRenderer.renderArm(matrices, consumer, light, overlay);
+        EmoteRenderer.renderArms(matrices, consumer, light, overlay);
     }
 }

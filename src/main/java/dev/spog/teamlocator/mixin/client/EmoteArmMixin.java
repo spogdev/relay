@@ -44,12 +44,14 @@ public abstract class EmoteArmMixin extends HumanoidModel<AvatarRenderState> {
         boolean emoting = EmoteRenderer.appliesTo(state) && EmoteState.isEmoting();
         // Hand the decision to the render pass, which sees no render state and otherwise cannot
         // tell whose model it is about to draw.
-        EmoteRenderer.setArmHidden(emoting);
-        // The sleeve is a separate part from the arm, so both have to go or the outer skin layer
-        // would hang in the air where the arm used to be.
+        EmoteRenderer.setArmsHidden(emoting);
+        // Sleeves are separate parts from the arms, so all four have to go or the outer skin layer
+        // would hang in the air where the arms used to be.
         this.rightArm.visible = !emoting;
+        this.leftArm.visible = !emoting;
         PlayerModel self = (PlayerModel) (Object) this;
         self.rightSleeve.visible = !emoting;
+        self.leftSleeve.visible = !emoting;
     }
 
 }

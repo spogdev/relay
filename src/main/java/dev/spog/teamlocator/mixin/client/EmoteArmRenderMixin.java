@@ -22,15 +22,24 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  * offset that lifts the body to standing height, is gone. The arms were drawn detached and low,
  * floating beside the player.
  *
- * <p>Hooking the arm part's own {@code render} instead sidesteps the whole problem. At {@code HEAD}
- * the stack is exactly where vanilla is about to draw that arm — same parent chain, same entity
- * transform, same root offset — so the replacement geometry lands where the real arm would have.
- * Nothing has to be reconstructed by hand, which means nothing can be reconstructed wrongly.
+ * <p>Hooking the arm part's own {@code render} fixes the space, but <em>where</em> in that method
+ * matters just as much. {@code HEAD} is still wrong: it runs before the part's own
+ * {@code pushPose}/{@code translateAndRotate}, so the stack is at the arm's <em>parent</em> origin
+ * and the arm draws out of the body's middle rather than off the shoulder. The injection therefore
+ * sits immediately after {@code translateAndRotate}, which is the one point where the stack holds
+ * the arm's true position: entity transform, root offset, parent chain and the shoulder pivot, all
+ * applied. Nothing is reconstructed by hand, so nothing can be reconstructed wrongly.
+ *
+ * <p>The baked geometry was verified independently — the upper segment pivots at the origin with its
+ * cube spanning y −2..4 and the forearm hinging at y 4, matching vanilla's own arm — so the model
+ * was never the problem. Only the space it was drawn in was.
  */
 @Mixin(ModelPart.class)
 public abstract class EmoteArmRenderMixin {
     @Inject(method = "render(Lcom/mojang/blaze3d/vertex/PoseStack;Lcom/mojang/blaze3d/vertex/VertexConsumer;III)V",
-            at = @At("HEAD"))
+            at = @At(value = "INVOKE",
+                    target = "Lnet/minecraft/client/model/geom/ModelPart;translateAndRotate(Lcom/mojang/blaze3d/vertex/PoseStack;)V",
+                    shift = At.Shift.AFTER))
     private void relay$renderJointedArm(PoseStack matrices, VertexConsumer consumer,
                                         int light, int overlay, int color, CallbackInfo ci) {
         if (!EmoteState.isEmoting() || !EmoteRenderer.shouldRenderArms()) {

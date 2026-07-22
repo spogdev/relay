@@ -55,7 +55,25 @@ public abstract class EmoteArmMixin extends HumanoidModel<AvatarRenderState> {
 
         if (emoting) {
             relay$poseLowerBody();
+        } else {
+            relay$restoreOuterLayers();
         }
+    }
+
+    /**
+     * Puts the outer skin layers back on the parts they clothe once the emote stops.
+     *
+     * <p>Needed because the model instance is shared and reused for every player drawn this frame.
+     * Vanilla's own setupAnim rewrites the legs and body each time, so those recover by themselves —
+     * but it never touches the jacket or trouser layers, which this mixin is the only thing writing.
+     * Left alone they would keep the final emote frame's rotation forever, and since the instance is
+     * shared, a tilted jacket would appear on <em>every</em> player, not just the one who danced.
+     */
+    private void relay$restoreOuterLayers() {
+        PlayerModel self = (PlayerModel) (Object) this;
+        self.rightPants.loadPose(this.rightLeg.storePose());
+        self.leftPants.loadPose(this.leftLeg.storePose());
+        self.jacket.loadPose(this.body.storePose());
     }
 
     /**

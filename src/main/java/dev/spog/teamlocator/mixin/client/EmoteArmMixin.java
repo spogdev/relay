@@ -52,6 +52,47 @@ public abstract class EmoteArmMixin extends HumanoidModel<AvatarRenderState> {
         PlayerModel self = (PlayerModel) (Object) this;
         self.rightSleeve.visible = !emoting;
         self.leftSleeve.visible = !emoting;
+
+        if (emoting) {
+            relay$poseLowerBody();
+        }
+    }
+
+    /**
+     * Poses the legs and trunk from the animation.
+     *
+     * <p>Unlike the arms these need no replacement geometry: a leg is a single cuboid and the emote
+     * only swings it at the hip, which is exactly what vanilla's own part rotation does. So this
+     * overwrites the rotations vanilla's walk/idle animation just set, at TAIL, rather than
+     * substituting parts.
+     *
+     * <p>The head is deliberately left alone. It tracks where the player is looking, and overriding
+     * that would fight the camera every frame — an emote should not take the player's view away from
+     * them.
+     */
+    private void relay$poseLowerBody() {
+        long elapsed = EmoteState.elapsedMillis();
+        var right = EmoteRenderer.legPose(elapsed, true);
+        var left = EmoteRenderer.legPose(elapsed, false);
+        var body = EmoteRenderer.bodyPose(elapsed);
+
+        this.rightLeg.xRot = (float) Math.toRadians(right.hipX());
+        this.rightLeg.zRot = (float) Math.toRadians(right.hipZ());
+        this.leftLeg.xRot = (float) Math.toRadians(left.hipX());
+        this.leftLeg.zRot = (float) Math.toRadians(left.hipZ());
+
+        this.body.xRot = (float) Math.toRadians(body.leanX());
+        this.body.zRot = (float) Math.toRadians(body.leanZ());
+        this.body.yRot = (float) Math.toRadians(body.yaw());
+
+        // The outer skin layers are separate parts that must track the parts they clothe, or the
+        // jacket and trouser legs stay behind while the body moves. Older versions had
+        // ModelPart.copyFrom for this; it is gone in 26.1, so the pose is transferred through the
+        // storePose/loadPose pair, which carries the same position, rotation and scale.
+        PlayerModel self = (PlayerModel) (Object) this;
+        self.rightPants.loadPose(this.rightLeg.storePose());
+        self.leftPants.loadPose(this.leftLeg.storePose());
+        self.jacket.loadPose(this.body.storePose());
     }
 
 }

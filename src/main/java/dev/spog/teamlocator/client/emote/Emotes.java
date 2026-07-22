@@ -1,7 +1,9 @@
 package dev.spog.teamlocator.client.emote;
 
 import dev.spog.teamlocator.client.emote.EmoteAnimation.ArmPose;
+import dev.spog.teamlocator.client.emote.EmoteAnimation.BodyPose;
 import dev.spog.teamlocator.client.emote.EmoteAnimation.Keyframe;
+import dev.spog.teamlocator.client.emote.EmoteAnimation.LegPose;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
 
@@ -10,10 +12,15 @@ import java.util.List;
 /**
  * The built-in emotes.
  *
- * <p>{@link #DANCE} is hand-authored from a reference video, so it is an approximation rather than a
- * reproduction: the poses were read off frames roughly 1.4s apart, which captures the shapes the
- * routine hits but not the easing between them, and the original leans on hands and fingers that a
- * player model does not have. It aims to be recognisable, not faithful.
+ * <p>{@link #DANCE} is hand-authored from a reference video sampled at 2 fps through the routine's
+ * clearest stretch. It is an interpretation, not a transcription: the source is a human body with a
+ * spine, knees and hands, and the player model has a rigid trunk, hingeless legs and no fingers. The
+ * aim is that someone who has seen the original recognises it.
+ *
+ * <p><b>An earlier pass got this wrong</b> by sampling the video roughly every 1.4 seconds and
+ * filling the gaps with plausible-looking poses — arms thrown out to the sides, hands overhead,
+ * alternating forward punches. Sampling densely showed the routine is actually low and compact:
+ * elbows stay near the ribs and most of the energy is in the bounce, not the arms.
  */
 @Environment(EnvType.CLIENT)
 public final class Emotes {
@@ -24,56 +31,93 @@ public final class Emotes {
     private static final ArmPose REST = new ArmPose(0.0f, 0.0f, 0.0f, 0.0f);
 
     /**
-     * A short looping routine built from the clearest repeated shapes in the reference: arms out to
-     * the sides, forearms crossed at the chest, both arms up with elbows bent, and alternating
-     * forward punches. Roughly 3.2s, which loops without obviously repeating.
+     * The bounce, as a pair of alternating stances.
      *
-     * <p>Beat spacing is even because the source is beat-locked and the sampled frames were too far
-     * apart to recover the real accents — an even loop reads as deliberate, whereas guessed-wrong
-     * accents read as broken.
+     * <p>The dancers are never still: they sink onto a bent knee and rise again on every beat, with
+     * the weight passing between feet. The model cannot bend a knee, so the sink is carried by
+     * {@code bobY} and the weight shift by the hips swinging opposite ways. Together they read as a
+     * step even though no joint is doing what a knee would.
+     */
+    private static final float SINK = 1.2f;
+    private static final float RISE = 0.2f;
+
+    private static BodyPose down(float leanZ, float yaw) {
+        return new BodyPose(-6.0f, leanZ, yaw, SINK);
+    }
+
+    private static BodyPose up(float leanZ, float yaw) {
+        return new BodyPose(-3.0f, leanZ, yaw, RISE);
+    }
+
+    /**
+     * The routine, about 4 seconds, in the four phases the reference actually cycles through: a low
+     * forearm groove, a raised open palm, hands clasped at the chin, and arms out to the sides. The
+     * bounce runs underneath all of them.
+     *
+     * <p>Beats are 500ms, the pulse the dancers step on in the source. Phases get two beats each so
+     * a shape is held long enough to read before the next one starts.
+     *
+     * <p>Every arm pose is authored for the shape it wants and then passed through
+     * {@link ArmCollision}, which pulls it clear of the torso if it would clip. That is why poses
+     * like the clasp can be written at the angle that looks right rather than the angle that happens
+     * to miss the body box.
      */
     public static final EmoteAnimation DANCE = new EmoteAnimation(List.of(
-            // Start neutral so the transition in from a standing pose is not a jump.
-            new Keyframe(0L, REST, REST),
+            // Open neutral, so entering the emote from a standing pose is not a jump.
+            new Keyframe(0L, REST, REST,
+                    LegPose.REST, LegPose.REST, BodyPose.REST),
 
-            // Arms straight out to the sides, shoulders level. shoulderZ swings the arm away from
-            // the torso; the sign is opposite per side because +Z lifts the right arm and drops the
-            // left one.
-            new Keyframe(400L,
-                    new ArmPose(0.0f, 0.0f, -75.0f, 0.0f),
-                    new ArmPose(0.0f, 0.0f, 75.0f, 0.0f)),
+            // --- Phase 1: the low groove. Elbows pinned near the ribs, forearms held across the
+            // lower chest, swaying with the bounce. This is the routine's home shape and where it
+            // spends most of its time.
+            new Keyframe(500L,
+                    new ArmPose(-62.0f, 12.0f, 8.0f, 78.0f),
+                    new ArmPose(-62.0f, -12.0f, -8.0f, 78.0f),
+                    new LegPose(-8.0f, 2.0f), new LegPose(6.0f, -2.0f),
+                    down(4.0f, 6.0f)),
+            new Keyframe(1000L,
+                    new ArmPose(-58.0f, -10.0f, 10.0f, 82.0f),
+                    new ArmPose(-58.0f, 10.0f, -10.0f, 82.0f),
+                    new LegPose(6.0f, -2.0f), new LegPose(-8.0f, 2.0f),
+                    up(-4.0f, -6.0f)),
 
-            // Forearms crossed in an X at the chest: shoulders in and slightly forward, elbows
-            // folded hard so the forearms meet in front.
-            new Keyframe(800L,
-                    new ArmPose(-55.0f, 25.0f, 20.0f, 95.0f),
-                    new ArmPose(-55.0f, -25.0f, -20.0f, 95.0f)),
-
-            // Both arms up, elbows bent, hands beside the head.
-            new Keyframe(1200L,
-                    new ArmPose(-10.0f, 0.0f, -110.0f, 85.0f),
-                    new ArmPose(-10.0f, 0.0f, 110.0f, 85.0f)),
-
-            // Right arm punches forward, left tucks in to the chest.
-            new Keyframe(1600L,
-                    new ArmPose(-90.0f, 0.0f, 0.0f, 10.0f),
-                    new ArmPose(-40.0f, -20.0f, -15.0f, 100.0f)),
-
-            // Mirror: left punches, right tucks.
+            // --- Phase 2: the raised open palm. Right arm up, forearm vertical beside the head,
+            // palm forward; the left stays down in the groove. The elbow is near square, which is
+            // what makes the forearm read as vertical rather than as a wave.
+            new Keyframe(1500L,
+                    new ArmPose(-20.0f, 0.0f, 32.0f, 96.0f),
+                    new ArmPose(-58.0f, 10.0f, -10.0f, 80.0f),
+                    new LegPose(-6.0f, 2.0f), new LegPose(5.0f, -2.0f),
+                    down(5.0f, 8.0f)),
             new Keyframe(2000L,
-                    new ArmPose(-40.0f, 20.0f, 15.0f, 100.0f),
-                    new ArmPose(-90.0f, 0.0f, 0.0f, 10.0f)),
+                    new ArmPose(-16.0f, 0.0f, 36.0f, 100.0f),
+                    new ArmPose(-56.0f, 8.0f, -10.0f, 78.0f),
+                    new LegPose(5.0f, -2.0f), new LegPose(-6.0f, 2.0f),
+                    up(3.0f, 5.0f)),
 
-            // Back to the crossed X, which is the routine's signature shape.
-            new Keyframe(2400L,
-                    new ArmPose(-55.0f, 25.0f, 20.0f, 95.0f),
-                    new ArmPose(-55.0f, -25.0f, -20.0f, 95.0f)),
+            // --- Phase 3: hands clasped at the chin, elbows tucked hard in to the body. On a human
+            // the forearms meet at the centreline; here they are angled toward it and the collision
+            // clamp decides how close they actually get.
+            new Keyframe(2500L,
+                    new ArmPose(-72.0f, 20.0f, 10.0f, 104.0f),
+                    new ArmPose(-72.0f, -20.0f, -10.0f, 104.0f),
+                    new LegPose(-10.0f, 3.0f), new LegPose(7.0f, -3.0f),
+                    down(0.0f, 0.0f)),
+            new Keyframe(3000L,
+                    new ArmPose(-74.0f, 18.0f, 10.0f, 106.0f),
+                    new ArmPose(-74.0f, -18.0f, -10.0f, 106.0f),
+                    new LegPose(7.0f, -3.0f), new LegPose(-10.0f, 3.0f),
+                    up(0.0f, 0.0f)),
 
-            // Arms low and forward, elbows softly bent -- the "wrists flicked down" beat.
-            new Keyframe(2800L,
-                    new ArmPose(-35.0f, 10.0f, -15.0f, 45.0f),
-                    new ArmPose(-35.0f, -10.0f, 15.0f, 45.0f)),
+            // --- Phase 4: arms out to the sides at shoulder height, elbows soft. The one big shape
+            // in the routine, and the release after the tucked-in clasp.
+            new Keyframe(3500L,
+                    new ArmPose(-8.0f, 0.0f, 74.0f, 16.0f),
+                    new ArmPose(-8.0f, 0.0f, -74.0f, 16.0f),
+                    new LegPose(-5.0f, 4.0f), new LegPose(5.0f, -4.0f),
+                    down(0.0f, 0.0f)),
 
-            // Close on the same pose the loop opens with, so the wrap is seamless.
-            new Keyframe(3200L, REST, REST)));
+            // Settle back to neutral so the wrap to frame 0 is seamless.
+            new Keyframe(4000L, REST, REST,
+                    LegPose.REST, LegPose.REST, BodyPose.REST)));
 }

@@ -2,6 +2,7 @@ package dev.spog.teamlocator.client.emote;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.math.Axis;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
 import net.minecraft.client.Minecraft;
@@ -59,10 +60,22 @@ public final class EmoteRenderer {
         long elapsed = EmoteState.elapsedMillis();
         boolean slim = slimSkin();
 
+        // Poses are authored for the shape they want and clamped here, so a pose that would put a
+        // forearm inside the chest is opened out just far enough to clear it. See ArmCollision.
         renderArm(matrices, consumer, light, overlay, slim, true,
-                Emotes.DANCE.sample(elapsed, true));
+                ArmCollision.resolve(Emotes.DANCE.sample(elapsed, true), true));
         renderArm(matrices, consumer, light, overlay, slim, false,
-                Emotes.DANCE.sample(elapsed, false));
+                ArmCollision.resolve(Emotes.DANCE.sample(elapsed, false), false));
+    }
+
+    /** The leg pose at this moment, for the mixin that rotates the vanilla leg parts. */
+    public static EmoteAnimation.LegPose legPose(long elapsedMillis, boolean rightLeg) {
+        return Emotes.DANCE.sampleLeg(elapsedMillis, rightLeg);
+    }
+
+    /** The trunk pose at this moment. */
+    public static EmoteAnimation.BodyPose bodyPose(long elapsedMillis) {
+        return Emotes.DANCE.sampleBody(elapsedMillis);
     }
 
     private static void renderArm(PoseStack matrices, VertexConsumer consumer, int light,
@@ -75,7 +88,17 @@ public final class EmoteRenderer {
                 (float) Math.toRadians(pose.shoulderZ()),
                 (float) Math.toRadians(pose.elbow()));
 
+        // The arms hang off the model root, not off the body part, so the trunk's lean and bob do
+        // not reach them automatically — without this they would hover in place while the torso
+        // rocked underneath. Applying the body transform first puts the shoulder back where the
+        // moving torso actually holds it.
+        EmoteAnimation.BodyPose body = bodyPose(EmoteState.elapsedMillis());
+
         matrices.pushPose();
+        matrices.translate(0.0f, body.bobY() / 16.0f, 0.0f);
+        matrices.mulPose(Axis.ZP.rotationDegrees(body.leanZ()));
+        matrices.mulPose(Axis.YP.rotationDegrees(body.yaw()));
+        matrices.mulPose(Axis.XP.rotationDegrees(body.leanX()));
         matrices.translate((right ? -SHOULDER_X : SHOULDER_X) / 16.0f, SHOULDER_Y / 16.0f, 0.0f);
         arm.render(matrices, consumer, light, overlay);
         matrices.popPose();

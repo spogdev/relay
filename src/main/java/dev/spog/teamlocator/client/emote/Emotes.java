@@ -50,17 +50,22 @@ public final class Emotes {
     }
 
     /**
-     * The routine, about 4 seconds, in the four phases the reference actually cycles through: a low
-     * forearm groove, a raised open palm, hands clasped at the chin, and arms out to the sides. The
-     * bounce runs underneath all of them.
+     * The routine, eight seconds over six phases: a low forearm groove, a raised open palm, hands
+     * clasped at the chin, forearms up in a guard, arms flung wide, and a crossed-arm X at the
+     * chest. The bounce runs underneath all of them.
      *
-     * <p>Beats are 500ms, the pulse the dancers step on in the source. Phases get two beats each so
-     * a shape is held long enough to read before the next one starts.
+     * <p>Beats are 500ms, the pulse the dancers step on in the source. Most phases get two beats so
+     * a shape is held long enough to read; the two widest shapes get one each, because in the
+     * reference they are hit and released rather than held.
+     *
+     * <p>Length is deliberate. A four-second version read as obviously repetitive — the eye catches
+     * a loop that short and stops seeing a dance. Eight seconds with six distinct shapes is long
+     * enough that the repeat stops announcing itself.
      *
      * <p>Every arm pose is authored for the shape it wants and then passed through
      * {@link ArmCollision}, which pulls it clear of the torso if it would clip. That is why poses
-     * like the clasp can be written at the angle that looks right rather than the angle that happens
-     * to miss the body box.
+     * like the clasp and the X can be written at the angle that looks right rather than the angle
+     * that happens to miss the body box.
      */
     public static final EmoteAnimation DANCE = new EmoteAnimation(List.of(
             // Open neutral, so entering the emote from a standing pose is not a jump.
@@ -109,15 +114,61 @@ public final class Emotes {
                     new LegPose(7.0f, -3.0f), new LegPose(-10.0f, 3.0f),
                     up(0.0f, 0.0f)),
 
-            // --- Phase 4: arms out to the sides at shoulder height, elbows soft. The one big shape
-            // in the routine, and the release after the tucked-in clasp.
+            // --- Phase 4: the guard. Both forearms up in front of the shoulders, fists near the
+            // collarbone, elbows down and close — the shape the dancers hold through the middle of
+            // the routine while the legs do the work.
             new Keyframe(3500L,
-                    new ArmPose(-8.0f, 0.0f, 74.0f, 16.0f),
-                    new ArmPose(-8.0f, 0.0f, -74.0f, 16.0f),
-                    new LegPose(-5.0f, 4.0f), new LegPose(5.0f, -4.0f),
+                    new ArmPose(-46.0f, 14.0f, 14.0f, 118.0f),
+                    new ArmPose(-46.0f, -14.0f, -14.0f, 118.0f),
+                    new LegPose(-12.0f, 3.0f), new LegPose(8.0f, -3.0f),
+                    down(6.0f, 10.0f)),
+            new Keyframe(4000L,
+                    new ArmPose(-50.0f, -12.0f, 16.0f, 114.0f),
+                    new ArmPose(-50.0f, 12.0f, -16.0f, 114.0f),
+                    new LegPose(8.0f, -3.0f), new LegPose(-12.0f, 3.0f),
+                    up(-6.0f, -10.0f)),
+
+            // --- Phase 5: arms flung wide, nearly straight, at shoulder height. One beat only: in
+            // the source this is a hit, not a hold, and lingering on it drains the snap.
+            new Keyframe(4500L,
+                    new ArmPose(-6.0f, 0.0f, 86.0f, 8.0f),
+                    new ArmPose(-6.0f, 0.0f, -86.0f, 8.0f),
+                    new LegPose(-14.0f, 5.0f), new LegPose(9.0f, -5.0f),
                     down(0.0f, 0.0f)),
 
+            // --- Phase 6: the crossed X. Forearms swept across each other at the chest, which is
+            // the routine's signature shape and the one that used to clip straight through the
+            // torso. It survives now because the clamp opens it out only as far as it must.
+            new Keyframe(5000L,
+                    new ArmPose(-64.0f, 30.0f, 12.0f, 112.0f),
+                    new ArmPose(-64.0f, -30.0f, -12.0f, 112.0f),
+                    new LegPose(6.0f, -3.0f), new LegPose(-10.0f, 3.0f),
+                    up(2.0f, 4.0f)),
+            new Keyframe(5500L,
+                    new ArmPose(-68.0f, 34.0f, 10.0f, 116.0f),
+                    new ArmPose(-68.0f, -34.0f, -10.0f, 116.0f),
+                    new LegPose(-10.0f, 3.0f), new LegPose(6.0f, -3.0f),
+                    down(-2.0f, -4.0f)),
+
+            // --- Return through the groove, so the loop comes home the way it left rather than
+            // cutting from the X straight back to standing.
+            new Keyframe(6000L,
+                    new ArmPose(-60.0f, 10.0f, 9.0f, 80.0f),
+                    new ArmPose(-60.0f, -10.0f, -9.0f, 80.0f),
+                    new LegPose(7.0f, -2.0f), new LegPose(-9.0f, 2.0f),
+                    up(3.0f, 5.0f)),
+            new Keyframe(6500L,
+                    new ArmPose(-56.0f, -8.0f, 11.0f, 84.0f),
+                    new ArmPose(-56.0f, 8.0f, -11.0f, 84.0f),
+                    new LegPose(-9.0f, 2.0f), new LegPose(7.0f, -2.0f),
+                    down(-3.0f, -5.0f)),
+            new Keyframe(7000L,
+                    new ArmPose(-40.0f, 6.0f, 8.0f, 60.0f),
+                    new ArmPose(-40.0f, -6.0f, -8.0f, 60.0f),
+                    new LegPose(4.0f, -1.0f), new LegPose(-5.0f, 1.0f),
+                    up(1.0f, 2.0f)),
+
             // Settle back to neutral so the wrap to frame 0 is seamless.
-            new Keyframe(4000L, REST, REST,
+            new Keyframe(8000L, REST, REST,
                     LegPose.REST, LegPose.REST, BodyPose.REST)));
 }

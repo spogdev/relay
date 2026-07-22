@@ -45,13 +45,21 @@ public abstract class EmoteArmMixin extends HumanoidModel<AvatarRenderState> {
         // Hand the decision to the render pass, which sees no render state and otherwise cannot
         // tell whose model it is about to draw.
         EmoteRenderer.setArmsHidden(emoting);
-        // Sleeves are separate parts from the arms, so all four have to go or the outer skin layer
-        // would hang in the air where the arms used to be.
-        this.rightArm.visible = !emoting;
-        this.leftArm.visible = !emoting;
         PlayerModel self = (PlayerModel) (Object) this;
+
+        // Suppress vanilla's own arm cubes with skipDraw rather than visible. The replacement is
+        // drawn from inside ModelPart.render on these very parts, and an invisible part returns
+        // before it renders at all — hiding them would take the hook with them. skipDraw keeps the
+        // part in the transform hierarchy, and running, while drawing none of its own geometry.
+        this.rightArm.skipDraw = emoting;
+        this.leftArm.skipDraw = emoting;
+        // Sleeves are separate parts, so they have to go too or the outer skin layer would hang in
+        // the air where the arms used to be. Nothing hooks these, so plain visibility is fine.
         self.rightSleeve.visible = !emoting;
         self.leftSleeve.visible = !emoting;
+
+        // Identify the parts for the render hook, which sees only a bare ModelPart.
+        EmoteRenderer.setArmParts(emoting ? this.rightArm : null, emoting ? this.leftArm : null);
 
         if (emoting) {
             relay$poseLowerBody();

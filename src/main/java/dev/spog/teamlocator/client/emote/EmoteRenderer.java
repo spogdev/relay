@@ -2,10 +2,10 @@ package dev.spog.teamlocator.client.emote;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
-import com.mojang.math.Axis;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.client.renderer.entity.state.AvatarRenderState;
 import net.minecraft.world.entity.player.PlayerModelType;
 
@@ -16,13 +16,6 @@ import net.minecraft.world.entity.player.PlayerModelType;
  */
 @Environment(EnvType.CLIENT)
 public final class EmoteRenderer {
-    /**
-     * Shoulder pivots from HumanoidModel's mesh: the arms are siblings of the body, both hanging off
-     * the model root, with the right arm at {@code offset(-5, 2, 0)} and the left mirrored.
-     */
-    private static final float SHOULDER_X = 5.0f;
-    private static final float SHOULDER_Y = 2.0f;
-
     /**
      * One arm per side per skin shape. Baking a model allocates and this runs every frame, so the
      * four combinations are built once and reused.
@@ -55,17 +48,63 @@ public final class EmoteRenderer {
      * divided by 16 — the same conversion {@code ModelPart.translateAndRotate} applies to its own
      * x/y/z.
      */
-    public static void renderArms(PoseStack matrices, VertexConsumer consumer, int light,
-                                  int overlay) {
-        long elapsed = EmoteState.elapsedMillis();
-        boolean slim = slimSkin();
+    /**
+     * The vanilla arm parts of the model currently being drawn, recorded each frame by the mixin
+     * that empties them, so the render hook can tell an emoting player's arm from any other part.
+     *
+     * <p>Identity comparison on the part object, not a name lookup: {@code ModelPart} has no back
+     * reference to its owner or its key, and every humanoid in the game shares the same part class.
+     */
+    private static ModelPart rightArmPart;
+    private static ModelPart leftArmPart;
 
+    /** Records which parts belong to the emoting player, or clears them when the emote stops. */
+    public static void setArmParts(ModelPart right, ModelPart left) {
+        rightArmPart = right;
+        leftArmPart = left;
+    }
+
+    /**
+     * Whether this part is one of the emoting player's arms.
+     *
+     * @return {@code TRUE} for the right arm, {@code FALSE} for the left, {@code null} for anything
+     *         else — a boxed Boolean because "not an arm" is a third answer, not a default
+     */
+    public static Boolean emoteArmSide(ModelPart part) {
+        if (part == null) {
+            return null;
+        }
+        if (part == rightArmPart) {
+            return Boolean.TRUE;
+        }
+        if (part == leftArmPart) {
+            return Boolean.FALSE;
+        }
+        return null;
+    }
+
+    /**
+     * Draws one jointed arm in the pose stack's current space.
+     *
+     * <p>The caller hooks the vanilla arm part's own render, so the stack is already at that arm's
+     * shoulder pivot with the entity and root transforms applied. Nothing is translated here — the
+     * segments are drawn exactly where vanilla was about to draw its own arm.
+     */
+    public static void renderArm(PoseStack matrices, VertexConsumer consumer, int light,
+                                 int overlay, boolean right) {
+        long elapsed = EmoteState.elapsedMillis();
         // Poses are authored for the shape they want and clamped here, so a pose that would put a
         // forearm inside the chest is opened out just far enough to clear it. See ArmCollision.
-        renderArm(matrices, consumer, light, overlay, slim, true,
-                ArmCollision.resolve(Emotes.DANCE.sample(elapsed, true), true));
-        renderArm(matrices, consumer, light, overlay, slim, false,
-                ArmCollision.resolve(Emotes.DANCE.sample(elapsed, false), false));
+        EmoteAnimation.ArmPose pose =
+                ArmCollision.resolve(Emotes.DANCE.sample(elapsed, right), right);
+
+        JointedArm arm = armFor(right, slimSkin());
+        arm.pose(
+                (float) Math.toRadians(pose.shoulderX()),
+                (float) Math.toRadians(pose.shoulderY()),
+                (float) Math.toRadians(pose.shoulderZ()),
+                (float) Math.toRadians(pose.elbow()));
+        arm.render(matrices, consumer, light, overlay);
     }
 
     /** The leg pose at this moment, for the mixin that rotates the vanilla leg parts. */
@@ -78,39 +117,14 @@ public final class EmoteRenderer {
         return Emotes.DANCE.sampleBody(elapsedMillis);
     }
 
-    private static void renderArm(PoseStack matrices, VertexConsumer consumer, int light,
-                                  int overlay, boolean slim, boolean right,
-                                  EmoteAnimation.ArmPose pose) {
-        JointedArm arm = armFor(right, slim);
-        arm.pose(
-                (float) Math.toRadians(pose.shoulderX()),
-                (float) Math.toRadians(pose.shoulderY()),
-                (float) Math.toRadians(pose.shoulderZ()),
-                (float) Math.toRadians(pose.elbow()));
-
-        // The arms hang off the model root, not off the body part, so the trunk's lean and bob do
-        // not reach them automatically — without this they would hover in place while the torso
-        // rocked underneath. Applying the body transform first puts the shoulder back where the
-        // moving torso actually holds it.
-        EmoteAnimation.BodyPose body = bodyPose(EmoteState.elapsedMillis());
-
-        matrices.pushPose();
-        matrices.translate(0.0f, body.bobY() / 16.0f, 0.0f);
-        matrices.mulPose(Axis.ZP.rotationDegrees(body.leanZ()));
-        matrices.mulPose(Axis.YP.rotationDegrees(body.yaw()));
-        matrices.mulPose(Axis.XP.rotationDegrees(body.leanX()));
-        matrices.translate((right ? -SHOULDER_X : SHOULDER_X) / 16.0f, SHOULDER_Y / 16.0f, 0.0f);
-        arm.render(matrices, consumer, light, overlay);
-        matrices.popPose();
-    }
-
     /**
-     * Set by the hiding pass when it hides the local player's arms, and consumed by the render pass.
+     * Set by the hiding pass when it takes over the local player's arms, and consumed by the render
+     * pass.
      *
-     * <p>The render hook sits on {@code Model.renderToBuffer}, which has no render state and so no
-     * way to tell whose model it is drawing. Without this handoff the jointed arms were drawn for
-     * every player on screen, over the top of their un-hidden vanilla arms. setupAnim always runs
-     * immediately before the model renders, so the flag is current by the time it is read.
+     * <p>The render hook sits on {@code ModelPart.render}, which knows nothing about whose model it
+     * belongs to. Without this handoff the jointed arms were drawn for every player on screen, over
+     * the top of their un-hidden vanilla ones. setupAnim always runs immediately before the model
+     * renders, so the flag is current by the time it is read.
      */
     private static boolean armsHiddenThisModel;
 

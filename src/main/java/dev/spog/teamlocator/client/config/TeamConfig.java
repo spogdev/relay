@@ -43,6 +43,15 @@ public class TeamConfig {
      */
     public enum ArmorDisplay { OFF, ALL, LOWEST }
 
+    /**
+     * How a piece's remaining durability is shown.
+     *
+     * <p>{@link #BAR} is vanilla's inventory bar under the icon. The other three trade that for a
+     * figure, which is precise where the bar is only approximate — at a glance a bar cannot tell
+     * you whether a chestplate has 40 hits left or 4.
+     */
+    public enum DurabilityDisplay { BAR, NUMBER_ONLY, OVER_ICON, NEXT_TO }
+
     /** A named trust list (a set of entries). */
     public static class TrustList {
         public List<TrustEntry> trusted = new ArrayList<>();
@@ -66,6 +75,13 @@ public class TeamConfig {
      * work. Independent of {@link #globalShareEnabled}.
      */
     public boolean shareArmor = true;
+    /**
+     * Share our current health with trusted players. On by default, matching armor: it only reaches
+     * players already trusted with our position (the relay gates it behind the position-sharing
+     * set), so a team installing the mod gets it working without hunting for a switch. Turning it
+     * off stops it being sent at all, rather than merely hiding it locally.
+     */
+    public boolean shareHealth = true;
     /** Receive attack pings (as toasts) from teammates on other servers or while at the menu. */
     public boolean crossServerPings = true;
     /**
@@ -106,6 +122,19 @@ public class TeamConfig {
      * like ordinary geometry, for players who find them visually noisy.
      */
     public boolean pingsThroughWalls = true;
+
+    /**
+     * Whether relay chat works at all. Gates both directions: with this off nothing is sent when you
+     * type the prefix (the message goes to the Minecraft server as ordinary chat instead) and
+     * incoming relay messages are not shown.
+     */
+    public boolean chatEnabled = true;
+    /**
+     * Typing this character at the start of a message routes it to trusted players over the relay
+     * instead of the Minecraft server. A single character, so it is quick to type and unlikely to
+     * collide with normal speech at the start of a line.
+     */
+    public String chatPrefix = "#";
     /**
      * Minimum gap between pings accepted from any <em>one</em> player, in seconds; 0 is no limit.
      * Per-sender rather than global, so one teammate spamming pings cannot stop everyone else's from
@@ -178,6 +207,13 @@ public class TeamConfig {
     /** HUD text colors as "#RRGGBB": primary = names & punctuation, secondary = numbers & dimension. */
     public String hudPrimaryColor = "#FFFFFF";
     public String hudSecondaryColor = "#AAAAAA";
+    /**
+     * Show each teammate's health on their HUD row. Their client must be new enough to report it;
+     * an older one shows nothing rather than a wrong number.
+     */
+    public boolean hudShowHealth = true;
+    /** How durability is drawn for each armor piece the HUD shows. */
+    public DurabilityDisplay hudDurabilityDisplay = DurabilityDisplay.BAR;
     /** Master HUD visibility, flipped by the toggle-HUD keybind. */
     public boolean hudEnabled = true;
     /** Show relay teammates on Xaero's Minimap / World Map (when those mods are installed). */
@@ -250,6 +286,13 @@ public class TeamConfig {
         }
         // 0 means "no cooldown" and is the default, so the floor here is 0 rather than 1.
         if (mapPingCooldownSeconds < 0 || mapPingCooldownSeconds > 600) mapPingCooldownSeconds = 0;
+        // A blank or multi-character prefix would either swallow every message or never match, so
+        // fall back rather than leave the user unable to chat normally. Whitespace is rejected for
+        // the same reason: a space prefix would capture ordinary sentences.
+        if (chatPrefix == null || chatPrefix.length() != 1
+                || Character.isWhitespace(chatPrefix.charAt(0))) {
+            chatPrefix = "#";
+        }
         if (relayUrl == null || relayUrl.isBlank()) relayUrl = DEFAULT_RELAY_ADDRESS;
         relayUrl = normalizeRelayAddress(relayUrl);
         if (global == null) global = new TrustList();

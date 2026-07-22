@@ -70,6 +70,7 @@ public class TeamLocatorConfigScreen extends Screen {
     private int contentHeight;
     private EditBox nameInput;
     private EditBox relayUrlInput;
+    private EditBox chatPrefixInput;
     private EditBox primaryColorInput;
     private EditBox secondaryColorInput;
     /** URL as it was when the screen opened, to detect a change on close and reconnect. */
@@ -109,21 +110,55 @@ public class TeamLocatorConfigScreen extends Screen {
     /** Wheel notch distance, in content pixels. */
     private static final int SCROLL_STEP = 20;
 
-    /** Content Y of the settings page's last row (Xaero's); drives that page's scroll extent. */
     /**
-     * First row of the Pings section. Alerts' last row is at 196 (ending ~216); its header sits
-     * 12px above its first row, so matching that gap puts the Pings header at 228 and its first row
-     * at 240. That makes Pings read as its own heading-and-rows block, the same spacing every other
-     * section uses, rather than a fourth row of Alerts.
+     * The General page's vertical layout, as named constants rather than literals scattered through
+     * the builder and the header draw.
+     *
+     * <p>Rows are {@link #BUTTON_H} tall and stack {@link #ROW_STRIDE} apart; a section's header sits
+     * {@link #HEADER_GAP} above its first row, and a section starts {@link #SECTION_GAP} after the
+     * previous one's last row. Deriving each section from the one above means inserting a row shifts
+     * everything below it automatically — adding the health row as a bare literal is exactly how the
+     * Alerts header ended up overlapped.
+     *
+     * <p>{@link #SECTION_GAP} is kept comfortably larger than {@link #HEADER_GAP} so a header still
+     * reads as belonging to the section below it rather than drifting toward the rows above. That
+     * relationship, not the absolute value, is what keeps the page legible when spacing is
+     * tightened.
      */
-    private static final int PINGS_ROW_Y = 240;
+    private static final int SECTION_GAP = 26;
+    private static final int ROW_STRIDE = 24;
+    private static final int HEADER_GAP = 12;
+
+    /** Sharing: header, then two rows — location/armor, then health. */
+    private static final int SHARING_HEADER_Y = 0;
+    private static final int SHARING_ROW_Y = SHARING_HEADER_Y + HEADER_GAP;
+    private static final int SHARING_ROW_2_Y = SHARING_ROW_Y + ROW_STRIDE;
+
+    /** HUD: five rows — position, size/colour, alignment, contents, health. */
+    private static final int HUD_HEADER_Y = SHARING_ROW_2_Y + BUTTON_H + SECTION_GAP - HEADER_GAP;
+    private static final int HUD_ROW_1_Y = HUD_HEADER_Y + HEADER_GAP;
+    private static final int HUD_ROW_2_Y = HUD_ROW_1_Y + ROW_STRIDE;
+    private static final int HUD_ROW_3_Y = HUD_ROW_2_Y + ROW_STRIDE;
+    private static final int HUD_ROW_4_Y = HUD_ROW_3_Y + ROW_STRIDE;
+    private static final int HUD_ROW_5_Y = HUD_ROW_4_Y + ROW_STRIDE;
+
+    /** Alerts: two rows. */
+    private static final int ALERTS_HEADER_Y = HUD_ROW_5_Y + BUTTON_H + SECTION_GAP - HEADER_GAP;
+    private static final int ALERTS_ROW_1_Y = ALERTS_HEADER_Y + HEADER_GAP;
+    private static final int ALERTS_ROW_2_Y = ALERTS_ROW_1_Y + ROW_STRIDE;
+
+    /** Pings: three rows. */
+    private static final int PINGS_ROW_Y = ALERTS_ROW_2_Y + BUTTON_H + SECTION_GAP;
     /**
      * First (and last) row of the Advanced section, which took the slot Xaero's used to occupy when
      * those moved to Integrations. Holds the relay address, which was previously pinned in the
      * bottom bar on every tab — it is a set-once setting, so it belongs behind an "Advanced" heading
      * rather than permanently on screen.
      */
-    private static final int ADVANCED_ROW_Y = 332;
+    /** Chat: one row, a section gap below the Pings block's last row. */
+    private static final int CHAT_ROW_Y = PINGS_ROW_Y + ROW_STRIDE * 2 + BUTTON_H + SECTION_GAP;
+    /** Advanced: one row (the relay address). */
+    private static final int ADVANCED_ROW_Y = CHAT_ROW_Y + BUTTON_H + SECTION_GAP;
     private static final int SETTINGS_LAST_ROW_Y = ADVANCED_ROW_Y;
     /**
      * The Integrations page's only section so far: Xaero's two toggles. Offset by the header gap so
@@ -133,14 +168,17 @@ public class TeamLocatorConfigScreen extends Screen {
     private static final int INTEGRATIONS_ROW_Y = 12; // == COL_HEADER_OFFSET, declared below
     /** How far the column header's text floats above the first table row. */
     private static final int COL_HEADER_OFFSET = 12;
-    /** Gap from one section's last row to the next section's header, on the settings page. */
-    private static final int SECTION_GAP = 44;
     /**
-     * First row of the trust table: a section's gap below the mode/add row at content Y 0, matching
-     * the settings page's rhythm. That gap is what gives the column header room to sit
-     * {@link #COL_HEADER_OFFSET} above the first row without clipping into the buttons overhead.
+     * First row of the trust table, measured from the mode/add row at content Y 0.
+     *
+     * <p>Deliberately its own value rather than {@link #SECTION_GAP}. The settings page's gap
+     * separates two stacks of buttons, but this one has to clear a floating column header as well:
+     * the header sits {@link #COL_HEADER_OFFSET} above the first row, so anything under about
+     * {@code COL_HEADER_OFFSET} plus the header's own line height drives that text up into the
+     * buttons overhead. Tying the two together once already did exactly that when the settings gap
+     * was tightened.
      */
-    private static final int LIST_TOP = SECTION_GAP;
+    private static final int LIST_TOP = 44;
     /**
      * Column x-offsets from the screen centre, shared by the header labels and the row widgets.
      * The toggles only carry ON/OFF now that the header names them, so they need far less width
@@ -235,6 +273,7 @@ public class TeamLocatorConfigScreen extends Screen {
         // Page widgets are rebuilt from scratch on every init; clear the references to the ones that
         // only some pages create, so a stale widget from the previous tab can't be drawn or focused.
         relayUrlInput = null;
+        chatPrefixInput = null;
 
         // --- Tab bar: pinned above the scrolling area, so switching pages is always reachable.
         // The tabs abut and together span the page's full width, so the strip reads as one unit
@@ -308,38 +347,46 @@ public class TeamLocatorConfigScreen extends Screen {
     private void initSettingsPage(int cx) {
         // --- Sharing section: what we send to trusted players. Location is the master coordinate
         // toggle; armor is opt-in and rides the same trust gate relay-side.
-        addScrolled(sy(12), described(CycleButton.onOffBuilder(config.globalShareEnabled)
-                .create(cx - 205, sy(12), 200, 20, Component.translatable("relay.config.share_location"),
+        addScrolled(sy(SHARING_ROW_Y), described(CycleButton.onOffBuilder(config.globalShareEnabled)
+                .create(cx - 205, sy(SHARING_ROW_Y), 200, 20, Component.translatable("relay.config.share_location"),
                         (btn, value) -> {
                             config.globalShareEnabled = value;
                             config.save();
                             TeamLocatorClient.syncToServer();
                         }), "relay.config.share_location.desc"));
-        addScrolled(sy(12), described(CycleButton.onOffBuilder(config.shareArmor)
-                .create(cx + 5, sy(12), 200, 20, Component.translatable("relay.config.share_armor"),
+        addScrolled(sy(SHARING_ROW_Y), described(CycleButton.onOffBuilder(config.shareArmor)
+                .create(cx + 5, sy(SHARING_ROW_Y), 200, 20, Component.translatable("relay.config.share_armor"),
                         (btn, value) -> {
                             config.shareArmor = value;
                             config.save();
                             // The reporter retracts or re-sends on its next tick; nothing to push here.
                         }), "relay.config.share_armor.desc"));
+        addScrolled(sy(SHARING_ROW_2_Y), described(CycleButton.onOffBuilder(config.shareHealth)
+                .create(cx - 205, sy(SHARING_ROW_2_Y), 200, 20,
+                        Component.translatable("relay.config.share_health"),
+                        (btn, value) -> {
+                            config.shareHealth = value;
+                            config.save();
+                            // Takes effect on the next position update, which is every 4 ticks.
+                        }), "relay.config.share_health.desc"));
 
         // --- HUD section: position sliders side by side, size slider below ---
-        addScrolled(sy(56), new HudPositionSlider(cx - 205, sy(56), 200, 20, "HUD X", config.hudX, v -> {
+        addScrolled(sy(HUD_ROW_1_Y), new HudPositionSlider(cx - 205, sy(HUD_ROW_1_Y), 200, 20, "HUD X", config.hudX, v -> {
             config.hudX = v;
             config.save();
         }));
-        addScrolled(sy(56), new HudPositionSlider(cx + 5, sy(56), 200, 20, "HUD Y", config.hudY, v -> {
+        addScrolled(sy(HUD_ROW_1_Y), new HudPositionSlider(cx + 5, sy(HUD_ROW_1_Y), 200, 20, "HUD Y", config.hudY, v -> {
             config.hudY = v;
             config.save();
         }));
-        addScrolled(sy(80), new HudPositionSlider(cx - 205, sy(80), 200, 20, "HUD Size", 0.5, 2.0,
+        addScrolled(sy(HUD_ROW_2_Y), new HudPositionSlider(cx - 205, sy(HUD_ROW_2_Y), 200, 20, "HUD Size", 0.5, 2.0,
                 config.hudScale, v -> {
             config.hudScale = v;
             config.save();
         }));
 
         // --- HUD text colors: hex inputs with live swatches (drawn in extractRenderState) ---
-        primaryColorInput = new EditBox(this.font, cx + 5, sy(80), 70, 20,
+        primaryColorInput = new EditBox(this.font, cx + 5, sy(HUD_ROW_2_Y), 70, 20,
                 Component.translatable("relay.config.hud_primary_color"));
         primaryColorInput.setTooltip(Tooltip.create(
                 Component.translatable("relay.config.hud_primary_color")));
@@ -354,8 +401,8 @@ public class TeamLocatorConfigScreen extends Screen {
                 primaryColorInput.setTextColor(0xFFFF5555);
             }
         });
-        addScrolled(sy(80), primaryColorInput);
-        secondaryColorInput = new EditBox(this.font, cx + 107, sy(80), 70, 20,
+        addScrolled(sy(HUD_ROW_2_Y), primaryColorInput);
+        secondaryColorInput = new EditBox(this.font, cx + 107, sy(HUD_ROW_2_Y), 70, 20,
                 Component.translatable("relay.config.hud_secondary_color"));
         secondaryColorInput.setTooltip(Tooltip.create(
                 Component.translatable("relay.config.hud_secondary_color")));
@@ -370,67 +417,90 @@ public class TeamLocatorConfigScreen extends Screen {
                 secondaryColorInput.setTextColor(0xFFFF5555);
             }
         });
-        addScrolled(sy(80), secondaryColorInput);
+        addScrolled(sy(HUD_ROW_2_Y), secondaryColorInput);
 
         // HUD row 3: row text alignment | list growth direction (down vs. up from the anchor).
-        addScrolled(sy(104), CycleButton.<TeamConfig.HudAlign>builder(this::hudAlignLabel, config.hudAlign)
+        addScrolled(sy(HUD_ROW_3_Y), CycleButton.<TeamConfig.HudAlign>builder(this::hudAlignLabel, config.hudAlign)
                 .withValues(TeamConfig.HudAlign.LEFT, TeamConfig.HudAlign.CENTER,
                         TeamConfig.HudAlign.RIGHT, TeamConfig.HudAlign.TABLE)
-                .create(cx - 205, sy(104), 200, 20, Component.translatable("relay.config.hud_align"),
+                .create(cx - 205, sy(HUD_ROW_3_Y), 200, 20, Component.translatable("relay.config.hud_align"),
                         (btn, value) -> {
                             config.hudAlign = value;
                             config.save();
                         }));
-        addScrolled(sy(104), described(CycleButton.onOffBuilder(config.hudGrowUp)
-                .create(cx + 5, sy(104), 200, 20, Component.translatable("relay.config.hud_grow_up"),
+        addScrolled(sy(HUD_ROW_3_Y), described(CycleButton.onOffBuilder(config.hudGrowUp)
+                .create(cx + 5, sy(HUD_ROW_3_Y), 200, 20, Component.translatable("relay.config.hud_grow_up"),
                         (btn, value) -> {
                             config.hudGrowUp = value;
                             config.save();
                         }), "relay.config.hud_grow_up.desc"));
 
         // HUD row 4: what each row displays. Armor only ever shows what a teammate shares.
-        addScrolled(sy(128), CycleButton.onOffBuilder(config.hudShowCoords)
-                .create(cx - 205, sy(128), 200, 20, Component.translatable("relay.config.hud_show_coords"),
+        addScrolled(sy(HUD_ROW_4_Y), CycleButton.onOffBuilder(config.hudShowCoords)
+                .create(cx - 205, sy(HUD_ROW_4_Y), 200, 20, Component.translatable("relay.config.hud_show_coords"),
                         (btn, value) -> {
                             config.hudShowCoords = value;
                             config.save();
                         }));
-        addScrolled(sy(128), CycleButton
+        addScrolled(sy(HUD_ROW_4_Y), CycleButton
                 .<TeamConfig.ArmorDisplay>builder(this::armorDisplayLabel, config.hudArmorDisplay)
                 .withValues(TeamConfig.ArmorDisplay.OFF, TeamConfig.ArmorDisplay.ALL,
                         TeamConfig.ArmorDisplay.LOWEST)
-                .create(cx + 5, sy(128), 200, 20, Component.translatable("relay.config.hud_show_armor"),
+                .create(cx + 5, sy(HUD_ROW_4_Y), 200, 20, Component.translatable("relay.config.hud_show_armor"),
                         (btn, value) -> {
                             config.hudArmorDisplay = value;
                             config.save();
                         }));
+
+        // HUD row 5: teammate health.
+        addScrolled(sy(HUD_ROW_5_Y), described(CycleButton.onOffBuilder(config.hudShowHealth)
+                .create(cx - 205, sy(HUD_ROW_5_Y), 200, 20,
+                        Component.translatable("relay.config.hud_show_health"),
+                        (btn, value) -> {
+                            config.hudShowHealth = value;
+                            config.save();
+                        }), "relay.config.hud_show_health.desc"));
+
+        addScrolled(sy(HUD_ROW_5_Y), described(CycleButton
+                .<TeamConfig.DurabilityDisplay>builder(this::durabilityDisplayLabel,
+                        config.hudDurabilityDisplay)
+                .withValues(TeamConfig.DurabilityDisplay.BAR,
+                        TeamConfig.DurabilityDisplay.NUMBER_ONLY,
+                        TeamConfig.DurabilityDisplay.OVER_ICON,
+                        TeamConfig.DurabilityDisplay.NEXT_TO)
+                .create(cx + 5, sy(HUD_ROW_5_Y), 200, 20,
+                        Component.translatable("relay.config.hud_durability"),
+                        (btn, value) -> {
+                            config.hudDurabilityDisplay = value;
+                            config.save();
+                        }), "relay.config.hud_durability.desc"));
 
         // --- Alerts section ---
         // Row 1: the master switch first, since it gates everything below it, with the cross-server
         // toggle beside it. Stored inverted (hideAllAlerts) but shown as "Enable Alerts", so the
         // label and the ON/OFF it carries agree — a switch reading "Hide All Alerts: OFF" for the
         // normal case is a double negative.
-        addScrolled(sy(172), CycleButton.onOffBuilder(!config.hideAllAlerts)
-                .create(cx - 205, sy(172), 200, 20, Component.translatable("relay.config.enable_alerts"),
+        addScrolled(sy(ALERTS_ROW_1_Y), CycleButton.onOffBuilder(!config.hideAllAlerts)
+                .create(cx - 205, sy(ALERTS_ROW_1_Y), 200, 20, Component.translatable("relay.config.enable_alerts"),
                         (btn, value) -> {
                             config.hideAllAlerts = !value;
                             config.save();
                         }));
-        addScrolled(sy(172), described(CycleButton.onOffBuilder(config.crossServerPings)
-                .create(cx + 5, sy(172), 200, 20, Component.translatable("relay.config.cross_server_pings"),
+        addScrolled(sy(ALERTS_ROW_1_Y), described(CycleButton.onOffBuilder(config.crossServerPings)
+                .create(cx + 5, sy(ALERTS_ROW_1_Y), 200, 20, Component.translatable("relay.config.cross_server_pings"),
                         (btn, value) -> {
                             config.crossServerPings = value;
                             config.save();
                         }), "relay.config.cross_server_pings.desc"));
         // Row 2: alert sound (left) | cooldown (right).
-        addScrolled(sy(196), CycleButton.<TeamConfig.AlertSound>builder(this::alertSoundLabel, config.alertSound)
+        addScrolled(sy(ALERTS_ROW_2_Y), CycleButton.<TeamConfig.AlertSound>builder(this::alertSoundLabel, config.alertSound)
                 .withValues(TeamConfig.AlertSound.ALARM, TeamConfig.AlertSound.NOTEBLOCKS)
-                .create(cx - 205, sy(196), 200, 20, Component.translatable("relay.config.alert_sound"),
+                .create(cx - 205, sy(ALERTS_ROW_2_Y), 200, 20, Component.translatable("relay.config.alert_sound"),
                         (btn, value) -> {
                             config.alertSound = value;
                             config.save();
                         }));
-        addScrolled(sy(196), described(new SecondsSlider(cx + 5, sy(196), 200, 20, "Alert Cooldown",
+        addScrolled(sy(ALERTS_ROW_2_Y), described(new SecondsSlider(cx + 5, sy(ALERTS_ROW_2_Y), 200, 20, "Alert Cooldown",
                 SecondsSlider.COOLDOWN_STEPS, config.pingCooldownSeconds, v -> {
             config.pingCooldownSeconds = v;
             config.save();
@@ -470,6 +540,31 @@ public class TeamLocatorConfigScreen extends Screen {
             config.mapPingCooldownSeconds = v;
             config.save();
         }), "relay.config.ping_cooldown.desc"));
+
+        // --- Chat section: master switch | the prefix character that triggers relay chat ---
+        addScrolled(sy(CHAT_ROW_Y), described(CycleButton.onOffBuilder(config.chatEnabled)
+                .create(cx - 205, sy(CHAT_ROW_Y), 200, 20,
+                        Component.translatable("relay.config.chat_enabled"),
+                        (btn, value) -> {
+                            config.chatEnabled = value;
+                            config.save();
+                        }), "relay.config.chat_enabled.desc"));
+        chatPrefixInput = new EditBox(this.font, cx + 5, sy(CHAT_ROW_Y), 200, 20,
+                Component.translatable("relay.config.chat_prefix"));
+        chatPrefixInput.setMaxLength(1);
+        chatPrefixInput.setValue(config.chatPrefix);
+        chatPrefixInput.setHint(Component.translatable("relay.config.chat_prefix"));
+        chatPrefixInput.setResponder(value -> {
+            // Ignore an empty box mid-edit rather than resetting to the default under the user's
+            // cursor; the config's own validation catches anything still invalid on load.
+            if (value != null && value.length() == 1 && !Character.isWhitespace(value.charAt(0))) {
+                config.chatPrefix = value;
+                config.save();
+            }
+        });
+        chatPrefixInput.setTooltip(Tooltip.create(
+                Component.translatable("relay.config.chat_prefix.desc")));
+        addScrolled(sy(CHAT_ROW_Y), chatPrefixInput);
 
         // --- Advanced section: the relay address, centred ---
         // Previously pinned in the bottom bar on every tab. It is a set-once setting, so it lives
@@ -691,18 +786,20 @@ public class TeamLocatorConfigScreen extends Screen {
 
     private void drawSettingsLabels(GuiGraphicsExtractor graphics, int cx) {
         // Live color swatches beside the HUD hex inputs: white border, current color inside.
-        drawSwatch(graphics, cx + 78, sy(80), config.hudPrimaryArgb());
-        drawSwatch(graphics, cx + 180, sy(80), config.hudSecondaryArgb());
+        drawSwatch(graphics, cx + 78, sy(HUD_ROW_2_Y), config.hudPrimaryArgb());
+        drawSwatch(graphics, cx + 180, sy(HUD_ROW_2_Y), config.hudSecondaryArgb());
 
         // Section headers, scrolling with the widgets they label.
         graphics.text(this.font, Component.translatable("relay.config.section.sharing"),
-                cx - 205, sy(0), 0xFFFFFFFF, false);
+                cx - 205, sy(SHARING_HEADER_Y), 0xFFFFFFFF, false);
         graphics.text(this.font, Component.translatable("relay.config.section.hud"),
-                cx - 205, sy(44), 0xFFFFFFFF, false);
+                cx - 205, sy(HUD_HEADER_Y), 0xFFFFFFFF, false);
         graphics.text(this.font, Component.translatable("relay.config.section.pings"),
-                cx - 205, sy(160), 0xFFFFFFFF, false);
+                cx - 205, sy(ALERTS_HEADER_Y), 0xFFFFFFFF, false);
         graphics.text(this.font, Component.translatable("relay.config.section.map_pings"),
                 cx - 205, sy(PINGS_ROW_Y - 12), 0xFFFFFFFF, false);
+        graphics.text(this.font, Component.translatable("relay.config.section.chat"),
+                cx - 205, sy(CHAT_ROW_Y - 12), 0xFFFFFFFF, false);
         graphics.text(this.font, Component.translatable("relay.config.section.advanced"),
                 cx - 205, sy(ADVANCED_ROW_Y - 12), 0xFFFFFFFF, false);
         // The address frame belongs to this page now, so it is drawn here — before super, so the
@@ -900,6 +997,17 @@ public class TeamLocatorConfigScreen extends Screen {
         };
     }
 
+    /** Each durability style names itself; none maps onto vanilla's On/Off wording. */
+    private Component durabilityDisplayLabel(TeamConfig.DurabilityDisplay display) {
+        String key = switch (display) {
+            case BAR -> "bar";
+            case NUMBER_ONLY -> "number_only";
+            case OVER_ICON -> "over_icon";
+            case NEXT_TO -> "next_to";
+        };
+        return Component.translatable("relay.config.hud_durability." + key);
+    }
+
     private Component alertSoundLabel(TeamConfig.AlertSound sound) {
         String key = sound == TeamConfig.AlertSound.ALARM
                 ? "relay.config.alert_sound.alarm" : "relay.config.alert_sound.noteblocks";
@@ -947,16 +1055,20 @@ public class TeamLocatorConfigScreen extends Screen {
     /**
      * Scroll the current page. Only the area between the pinned bars scrolls.
      *
-     * <p>Sliders swallow the wheel to change their value, so this only sees notches not consumed by
-     * a widget under the cursor; that is vanilla's own convention.
+     * <p>The page takes the wheel <b>before</b> any widget under the cursor. Deferring to
+     * {@code super} first — vanilla's convention, and what this used to do — meant scrolling past a
+     * toggle or slider fed the notch to that widget instead: the cursor happened to be over a
+     * control, so scrolling the page silently changed a setting. On a page that is mostly controls
+     * there is nowhere safe to put the cursor, which makes the wheel actively dangerous.
+     *
+     * <p>Widgets still get the wheel when the page cannot use it (already at an end, or the cursor
+     * is outside the scrolling area), so a slider is still adjustable by wheel where that cannot be
+     * confused with scrolling.
      */
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
-        if (super.mouseScrolled(mouseX, mouseY, scrollX, scrollY)) {
-            return true;
-        }
         if (maxScroll() == 0 || mouseY < TAB_BAR_H || mouseY > viewportBottom()) {
-            return false;
+            return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
         }
         int next = Math.max(0, Math.min(scroll - (int) Math.signum(scrollY) * SCROLL_STEP,
                 maxScroll()));

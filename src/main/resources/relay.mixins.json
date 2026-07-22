@@ -7,6 +7,8 @@
     "client.MinimapElementWorldRendererHandlerMixin",
     "client.PlayerTrackerMinimapElementRendererMixin",
     "client.PlayerTrackerMapElementRendererMixin",
+    "client.ChatInterceptMixin",
+    "client.WaypointShareOptionMixin",
     "client.EmoteArmMixin",
     "client.EmoteArmRenderMixin"
   ],

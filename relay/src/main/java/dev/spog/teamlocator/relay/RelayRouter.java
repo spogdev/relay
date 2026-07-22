@@ -79,7 +79,8 @@ public final class RelayRouter {
     public void broadcastPosition(Session owner) {
         UUID ownerId = owner.uuid();
         Messages.PositionSnapshot.Entry entry = new Messages.PositionSnapshot.Entry(
-                ownerId.toString(), owner.x, owner.y, owner.z, owner.dimension, owner.armor);
+                ownerId.toString(), owner.x, owner.y, owner.z, owner.dimension, owner.armor,
+                owner.health);
 
         for (Session viewer : registry.sessionsInScope(owner.scope())) {
             if (viewer.uuid().equals(ownerId)) {
@@ -124,7 +125,7 @@ public final class RelayRouter {
             if (shares(other.uuid(), viewerId)) {
                 entries.add(new Messages.PositionSnapshot.Entry(
                         other.uuid().toString(), other.x, other.y, other.z, other.dimension,
-                        other.armor));
+                        other.armor, other.health));
             }
         }
         if (!entries.isEmpty()) {
@@ -173,6 +174,95 @@ public final class RelayRouter {
                 continue; // muted: their pings are suppressed along with their alerts
             }
             registry.send(viewer, payload);
+        }
+    }
+
+    /**
+     * Fan a chat message out to everyone who mutually alert-trusts the sender in the same scope.
+     *
+     * <p>Same trust rule as pings — both parties must have each other in their alert list — because
+     * chat is a conversation, and a one-way rule would let anyone who adds you talk at you.
+     * Same-scope only, so a message lands with the people you are actually playing alongside.
+     *
+     * <p>Every copy, including the sender's own echo, carries the resolved recipient list so each
+     * client can show who could read it. The list is the relay's own resolution of the trust rules;
+     * nothing the sender claims is taken on trust.
+     */
+    public void broadcastChat(Session sender, String text) {
+        UUID senderId = sender.uuid();
+        List<Session> targets = new ArrayList<>();
+        List<String> recipients = new ArrayList<>();
+        for (Session viewer : registry.sessionsInScope(sender.scope())) {
+            UUID viewerId = viewer.uuid();
+            if (viewerId.equals(senderId)) {
+                continue; // echoed separately below, exempt from the trust rules
+            }
+            if (!(alerts(senderId, viewerId) && alerts(viewerId, senderId))) {
+                continue;
+            }
+            if (blockedBy.getOrDefault(viewerId, Set.of()).contains(senderId)) {
+                continue; // muted: their chat is suppressed along with their alerts and pings
+            }
+            targets.add(viewer);
+            recipients.add(viewerId.toString());
+        }
+
+        Messages.ChatBroadcast payload =
+                new Messages.ChatBroadcast(senderId.toString(), text, List.copyOf(recipients));
+        // Echo first so the sender sees their own message even when nobody else is listening —
+        // otherwise typing into an empty room looks like the feature is broken.
+        registry.send(sender, payload);
+        for (Session viewer : targets) {
+            registry.send(viewer, payload);
+        }
+    }
+
+    /**
+     * Offer a waypoint to everyone the sender shares with, in the same scope.
+     *
+     * <p><b>One-way by design</b>, unlike chat and pings: reciprocity is not required, so you can
+     * show a location to someone who has not added you back. Muting still suppresses it, since a
+     * mute is an explicit refusal of everything from that player.
+     */
+    public void shareWaypoint(Session sender, String name, int x, int y, int z, String dimension) {
+        UUID senderId = sender.uuid();
+        Messages.WaypointBroadcast payload = new Messages.WaypointBroadcast(
+                senderId.toString(), name, x, y, z, dimension);
+        for (Session viewer : registry.sessionsInScope(sender.scope())) {
+            UUID viewerId = viewer.uuid();
+            if (viewerId.equals(senderId)) {
+                continue;
+            }
+            if (!shares(senderId, viewerId)) {
+                continue;
+            }
+            if (blockedBy.getOrDefault(viewerId, Set.of()).contains(senderId)) {
+                continue;
+            }
+            registry.send(viewer, payload);
+        }
+    }
+
+    /**
+     * Withdraw a player's map ping from everyone who could see it.
+     *
+     * <p>Fanned out on the same rules the ping itself used, so anyone who was shown it is told to
+     * drop it. Deliberately not filtered by the mute list: a viewer who muted the sender never saw
+     * the ping, and a removal they ignore is harmless — whereas skipping the send would risk
+     * leaving a stale marker on someone who muted the sender only after the ping landed.
+     */
+    public void removeMapPing(Session sender) {
+        UUID senderId = sender.uuid();
+        Messages.MapPingRemoved payload = new Messages.MapPingRemoved(senderId.toString());
+        registry.send(sender, payload);
+        for (Session viewer : registry.sessionsInScope(sender.scope())) {
+            UUID viewerId = viewer.uuid();
+            if (viewerId.equals(senderId)) {
+                continue;
+            }
+            if (alerts(senderId, viewerId) && alerts(viewerId, senderId)) {
+                registry.send(viewer, payload);
+            }
         }
     }
 

@@ -97,6 +97,12 @@ public final class Messages {
         public double y;
         public double z;
         public String dimension;
+        /**
+         * Health in half-hearts. Carried here rather than in its own message because it changes on
+         * the same cadence as position and is gated by the same sharing trust; a separate frame
+         * would double the chattiest path in the protocol for nothing. Absent from older clients.
+         */
+        public float health;
     }
 
     /** "I'm being attacked." The relay fans it out to mutual-trust peers who haven't blocked us. */
@@ -293,6 +299,106 @@ public final class Messages {
         }
     }
 
+    /**
+     * Withdraw the sender's own map ping, so it disappears for teammates as well as for them.
+     *
+     * <p>Carries no coordinates or identity: the relay already knows whose ping it is from the
+     * verified session, and a player only ever has one, so there is nothing to name. That also
+     * means a client cannot ask the relay to clear anyone else's.
+     */
+    public static final class RemoveMapPing {
+        public String type = "remove-map-ping";
+    }
+
+    /** Tells a viewer to drop the named player's ping. */
+    public static final class MapPingRemoved {
+        public String type = "map-ping-removed";
+        public String player;
+
+        public MapPingRemoved(String player) {
+            this.player = player;
+        }
+    }
+
+    // ---- chat (client -> relay -> client) ----
+
+    /**
+     * A chat message typed with the client's relay-chat prefix, to be fanned out to the sender's
+     * mutually trusted peers instead of the Minecraft server.
+     *
+     * <p>Routed within the sender's scope only. The relay never sees the prefix character — that is
+     * a client-side trigger, and different users may configure different ones.
+     */
+    public static final class ChatMessage {
+        public String type = "chat";
+        public String text;
+    }
+
+    /**
+     * A relay chat message delivered to a recipient.
+     *
+     * <p>{@code recipients} lists everyone the relay actually delivered this copy to, so the client
+     * can show who could read it. It is the relay's own resolution of the trust rules, not anything
+     * the sender asserted — a client cannot inflate or fake the audience of its own message.
+     *
+     * <p>Note this deliberately discloses the audience to every recipient, not just the sender: two
+     * people who both trust the sender but not each other will see one another's names here. That is
+     * the group-chat model, and everyone listed can already read each other's replies.
+     */
+    public static final class ChatBroadcast {
+        public String type = "chat-broadcast";
+        public String player;
+        public String text;
+        public java.util.List<String> recipients;
+
+        public ChatBroadcast(String player, String text, java.util.List<String> recipients) {
+            this.player = player;
+            this.text = text;
+            this.recipients = recipients;
+        }
+    }
+
+    // ---- waypoints (client -> relay -> client) ----
+
+    /**
+     * A map waypoint the sender is offering to the players they trust.
+     *
+     * <p>Unlike chat and pings this is <b>one-way</b>: it goes to everyone the sender shares with,
+     * whether or not those players trust the sender back. Sharing a location is a gift rather than a
+     * conversation, so requiring reciprocity would make it useless in the common case of showing a
+     * base to someone who has not added you yet. Muting still suppresses it — a mute is an explicit
+     * "I want nothing from this player".
+     */
+    public static final class ShareWaypoint {
+        public String type = "share-waypoint";
+        public String name;
+        public int x;
+        public int y;
+        public int z;
+        public String dimension;
+    }
+
+    /** A waypoint another player shared. The client presents it as an offer, never auto-adding it. */
+    public static final class WaypointBroadcast {
+        public String type = "waypoint-broadcast";
+        public String player;
+        public String name;
+        public int x;
+        public int y;
+        public int z;
+        public String dimension;
+
+        public WaypointBroadcast(String player, String name, int x, int y, int z,
+                                 String dimension) {
+            this.player = player;
+            this.name = name;
+            this.x = x;
+            this.y = y;
+            this.z = z;
+            this.dimension = dimension;
+        }
+    }
+
     // ---- admin (client -> relay -> client) ----
 
     /**
@@ -350,15 +456,22 @@ public final class Messages {
              * armor, currently wearing none" stay distinguishable on the wire.
              */
             public List<ArmorPiece> armor;
+            /**
+             * Health in half-hearts, or -1 when unknown — an older client that never reports it, or
+             * one that has not sent a position yet. Negative rather than 0 because 0 is a real
+             * value meaning dead, and a HUD that renders "unknown" as "dead" would be alarming.
+             */
+            public float health;
 
             public Entry(String id, double x, double y, double z, String dimension,
-                         List<ArmorPiece> armor) {
+                         List<ArmorPiece> armor, float health) {
                 this.id = id;
                 this.x = x;
                 this.y = y;
                 this.z = z;
                 this.dimension = dimension;
                 this.armor = armor;
+                this.health = health;
             }
         }
     }

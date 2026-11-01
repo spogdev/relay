@@ -1,5 +1,8 @@
 package dev.spog.teamlocator.client;
 
+import dev.spog.spore.ui.theme.SporeTheme;
+import dev.spog.spore.ui.toast.SporeToast;
+import dev.spog.teamlocator.client.config.TeamConfig;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
 import net.minecraft.client.MinecraftClient;
@@ -7,33 +10,55 @@ import net.minecraft.client.toast.SystemToast;
 import net.minecraft.text.Text;
 
 /**
- * Toasts for the relay connection's health, so a relay that goes down (or comes back) is visible
- * rather than the HUD just quietly emptying out.
+ * Every toast the mod shows, and the one place that decides whether and how it shows.
  *
- * <p>Both toasts share one {@link SystemToast.Type} and go through
- * {@code SystemToast.addOrUpdate}, which resets a showing toast of that id in place rather than
- * queueing another: a reconnect landing while the "lost" toast is still up swaps it for the
- * "restored" one instead of leaving two contradictory toasts stacked.
+ * <p>Each kind can be switched off on the Toasts tab, and they are drawn either in the Spore style
+ * -- the default -- or as vanilla's own system toasts.
  *
- * <p>Fired only on real state changes — never per reconnect attempt — by {@code RelayClient}, which
- * tracks the edge. See {@code RelayClient#notifyDisconnected}.
+ * <p>The connection toasts share one token, so a reconnect landing while "lost" is still up swaps it
+ * for "restored" instead of leaving two contradictory toasts stacked. They are fired only on real
+ * state changes -- never per reconnect attempt -- by {@code RelayClient}, which tracks the edge.
  */
 @Environment(EnvType.CLIENT)
 public final class RelayToasts {
+    /** The toasts the mod shows, each of which can be switched off on its own. */
+    public enum Kind {
+        CONNECTION_LOST("relay.config.toast.connection_lost"),
+        CONNECTION_RESTORED("relay.config.toast.connection_restored"),
+        BANNED("relay.config.toast.banned"),
+        UPDATE_AVAILABLE("relay.config.toast.update_available");
+
+        /** The label of this toast's switch on the Toasts tab. */
+        public final String labelKey;
+
+        Kind(String labelKey) {
+            this.labelKey = labelKey;
+        }
+    }
+
+    /**
+     * One toast at a time per token, in either style: vanilla's are matched on these ids, and a
+     * Spore toast takes any object as its token, so the same ids serve for both.
+     */
     private static final SystemToast.Type CONNECTION_TOAST = new SystemToast.Type();
+    private static final SystemToast.Type UPDATE_TOAST = new SystemToast.Type();
+    private static final int CONNECTION_LOST_ACCENT = 0xFFE8A04C;
+    private static final int BANNED_ACCENT = 0xFFE05A50;
 
     private RelayToasts() {
     }
 
     /** The relay connection dropped; we are retrying in the background. */
     public static void connectionLost() {
-        show(RelayLang.text("relay.connection.lost"),
+        show(Kind.CONNECTION_LOST, CONNECTION_TOAST, CONNECTION_LOST_ACCENT,
+                RelayLang.text("relay.connection.lost"),
                 RelayLang.text("relay.connection.lost.detail"));
     }
 
     /** The relay is back and authenticated. */
     public static void connectionRestored() {
-        show(RelayLang.text("relay.connection.restored"),
+        show(Kind.CONNECTION_RESTORED, CONNECTION_TOAST, SporeTheme.SWITCH_ON,
+                RelayLang.text("relay.connection.restored"),
                 RelayLang.text("relay.connection.restored.detail"));
     }
 
@@ -43,16 +68,69 @@ public final class RelayToasts {
      * would wrongly suggest the relay is merely down.
      */
     public static void banned() {
-        show(RelayLang.text("relay.banned.title"),
+        show(Kind.BANNED, CONNECTION_TOAST, BANNED_ACCENT,
+                RelayLang.text("relay.banned.title"),
                 RelayLang.text("relay.banned.detail"));
     }
+
+    /** A newer Relay is out for this Minecraft version; see {@link UpdateChecker}. */
+    public static void updateAvailable(String latest, String current) {
+        show(Kind.UPDATE_AVAILABLE, UPDATE_TOAST, SporeTheme.ACCENT,
+                RelayLang.text("relay.update.title", latest),
+                RelayLang.text("relay.update.detail", current));
+    }
+
+    /** What a toast looks like now, for the Toasts tab when the style is switched. */
+    public static void preview() {
+        show(null, NoToken.INSTANCE, SporeTheme.ACCENT, RelayLang.text("relay.config.toast.preview"),
+                RelayLang.text("relay.config.toast.preview.detail"));
+    }
+
+    /** Whether a kind of toast is switched on. */
+    public static boolean enabled(Kind kind) {
+        TeamConfig config = TeamLocatorClient.CONFIG;
+        return switch (kind) {
+            case CONNECTION_LOST -> config.toastConnectionLost;
+            case CONNECTION_RESTORED -> config.toastConnectionRestored;
+            case BANNED -> config.toastBanned;
+            case UPDATE_AVAILABLE -> config.toastUpdateAvailable;
+        };
+    }
+
+    /** Switches a kind of toast on or off; the caller saves. */
+    public static void setEnabled(Kind kind, boolean on) {
+        TeamConfig config = TeamLocatorClient.CONFIG;
+        switch (kind) {
+            case CONNECTION_LOST -> config.toastConnectionLost = on;
+            case CONNECTION_RESTORED -> config.toastConnectionRestored = on;
+            case BANNED -> config.toastBanned = on;
+            case UPDATE_AVAILABLE -> config.toastUpdateAvailable = on;
+        }
+    }
+
+    /** Marks a preview as having no token of its own, so previews stack rather than replace. */
+    private enum NoToken { INSTANCE }
 
     /**
      * Toasts must be added on the game thread; relay state changes happen on the WebSocket receive
      * thread or the relay executor.
+     *
+     * @param kind which toast this is, or null for a preview, which always shows
      */
-    private static void show(Text title, Text detail) {
+    private static void show(Kind kind, Object token, int accent, Text title, Text detail) {
+        if (kind != null && !enabled(kind)) {
+            return;
+        }
         MinecraftClient mc = MinecraftClient.getInstance();
-        mc.execute(() -> SystemToast.show(mc.getToastManager(), CONNECTION_TOAST, title, detail));
+        mc.execute(() -> {
+            if (TeamLocatorClient.CONFIG.customToasts) {
+                SporeToast.show(new SporeToast(token == NoToken.INSTANCE ? SporeToast.TYPE : token,
+                        title, detail, SporeToast.DEFAULT_DISPLAY_MS, accent));
+            } else if (token instanceof SystemToast.Type id) {
+                SystemToast.show(mc.getToastManager(), id, title, detail);
+            } else {
+                SystemToast.add(mc.getToastManager(), new SystemToast.Type(), title, detail);
+            }
+        });
     }
 }

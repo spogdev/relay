@@ -145,23 +145,12 @@ public class TeamConfig {
      */
     public int mapPingCooldownSeconds = 0;
 
-    /** Hostname of the relay service (the {@code wss://} scheme is fixed, not user-editable). */
-    public String relayUrl = DEFAULT_RELAY_ADDRESS;
-
-    public static final String DEFAULT_RELAY_ADDRESS = "relay.spog.dev";
-
-    /** The full WebSocket URL for the configured relay host. */
-    public String relayWebSocketUrl() {
-        return relayUrl.isBlank() ? "" : "wss://" + relayUrl;
-    }
-
-    /** Strip a pasted scheme so the stored value is always a bare host. */
-    public static String normalizeRelayAddress(String raw) {
-        String s = raw == null ? "" : raw.trim();
-        if (s.regionMatches(true, 0, "wss://", 0, 6)) s = s.substring(6);
-        if (s.regionMatches(true, 0, "ws://", 0, 5)) s = s.substring(5);
-        return s;
-    }
+    /**
+     * The relay every client connects to. Fixed rather than a setting: there is one relay, and a
+     * client pointed anywhere else only cuts itself off from its team. A {@code relayUrl} left in
+     * an older config file is ignored.
+     */
+    public static final String RELAY_URL = "wss://relay.spog.dev";
     /** HUD anchor as a fraction of screen size so it survives resolution / GUI-scale changes. */
     public double hudX = 0.01;
     public double hudY = 0.30;
@@ -249,8 +238,23 @@ public class TeamConfig {
      */
     public boolean playerMarkerShowDistance = true;
 
-    /** When routes to teammates in render distance are drawn; see {@link PathFindingMode}. */
-    public PathFindingMode pathFindingMode = PathFindingMode.UNDERGROUND;
+    /**
+     * Draw the mod's toasts in the Spore style rather than as vanilla's system toasts. Either way
+     * they slide in at the top right with the game's own.
+     */
+    public boolean customToasts = true;
+    /** Each of the mod's toasts, which can be switched off one by one; see {@code RelayToasts}. */
+    public boolean toastConnectionLost = true;
+    public boolean toastConnectionRestored = true;
+    public boolean toastBanned = true;
+    public boolean toastUpdateAvailable = true;
+
+    /**
+     * When routes to teammates in render distance are drawn; see {@link PathFindingMode}. Keybind
+     * Only by default: routes are kept ready either way, and a line across the screen is something
+     * to ask for rather than something that appears.
+     */
+    public PathFindingMode pathFindingMode = PathFindingMode.KEYBIND;
     /** Whether routes may pearl through gaps; see {@link PathPearls}. */
     public PathPearls pathPearls = PathPearls.AUTO;
     /** Show relay teammates on Xaero's Minimap / World Map (when those mods are installed). */
@@ -291,6 +295,32 @@ public class TeamConfig {
         return cfg;
     }
 
+    /** What {@link #resetSettings} leaves alone: the trust lists, and which one is in use. */
+    private static final java.util.Set<String> KEPT_ON_RESET =
+            java.util.Set.of("global", "servers", "serverModes", "activeMode");
+
+    /**
+     * Every setting back to its default, keeping the trust lists. Copies each saved field from a
+     * fresh config, so a setting added later is reset with no change here. The caller saves.
+     */
+    public void resetSettings() {
+        TeamConfig defaults = new TeamConfig();
+        for (java.lang.reflect.Field field : TeamConfig.class.getDeclaredFields()) {
+            int modifiers = field.getModifiers();
+            if (java.lang.reflect.Modifier.isStatic(modifiers)
+                    || java.lang.reflect.Modifier.isTransient(modifiers)
+                    || KEPT_ON_RESET.contains(field.getName())) {
+                continue;
+            }
+            try {
+                field.setAccessible(true);
+                field.set(this, field.get(defaults));
+            } catch (IllegalAccessException e) {
+                TeamLocatorConstants.LOGGER.warn("Could not reset {}", field.getName(), e);
+            }
+        }
+    }
+
     public void save() {
         try {
             Files.createDirectories(PATH.getParent());
@@ -305,7 +335,7 @@ public class TeamConfig {
         if (activeMode == null) activeMode = Mode.GLOBAL;
         if (serverModes == null) serverModes = new java.util.HashMap<>();
         serverModes.values().removeIf(java.util.Objects::isNull);
-        if (pathFindingMode == null) pathFindingMode = PathFindingMode.UNDERGROUND;
+        if (pathFindingMode == null) pathFindingMode = PathFindingMode.KEYBIND;
         if (pathPearls == null) pathPearls = PathPearls.AUTO;
         if (hudScale < 0.5 || hudScale > 2.0) hudScale = 1.0;
         if (hudAlign == null) hudAlign = HudAlign.LEFT;
@@ -344,8 +374,6 @@ public class TeamConfig {
                 || Character.isWhitespace(chatPrefix.charAt(0))) {
             chatPrefix = "#";
         }
-        if (relayUrl == null || relayUrl.isBlank()) relayUrl = DEFAULT_RELAY_ADDRESS;
-        relayUrl = normalizeRelayAddress(relayUrl);
         if (global == null) global = new TrustList();
         if (global.trusted == null) global.trusted = new ArrayList<>();
         if (servers == null) servers = new java.util.HashMap<>();

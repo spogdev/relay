@@ -95,6 +95,8 @@ public class TeamLocatorClient implements ClientModInitializer {
         RelaySounds.register();
 
         RelayWaypointCommand.register();
+        RelayCommand.register();
+        UpdateChecker.register();
         TestPlayers.register();
         PingRenderer.register();
         dev.spog.teamlocator.client.render.PathRenderer.register();
@@ -143,6 +145,7 @@ public class TeamLocatorClient implements ClientModInitializer {
                 client.execute(() -> leftServer(client)));
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            RelayCommand.tick(client);
             while (toggleTargetKey.wasPressed()) {
                 toggleTargetedPlayer(client);
             }
@@ -373,14 +376,9 @@ public class TeamLocatorClient implements ClientModInitializer {
 
     /** As {@link #connectRelay()}, for a scope already known; {@code null} is the menu. */
     private static void connectRelay(String serverKey) {
-        if (CONFIG.relayUrl.isBlank()) {
-            sharePositions = false;
-            RELAY.disconnect();
-            return;
-        }
         String scope = serverKey != null ? serverKey : "menu";
         sharePositions = serverKey != null && !"singleplayer".equals(serverKey);
-        RELAY.setScope(CONFIG.relayWebSocketUrl(), scope);
+        RELAY.setScope(TeamConfig.RELAY_URL, scope);
     }
 
     /**

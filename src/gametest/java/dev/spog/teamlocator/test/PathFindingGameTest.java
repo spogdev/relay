@@ -96,7 +96,7 @@ public class PathFindingGameTest implements FabricClientGameTest {
             context.takeScreenshot("path-keybind-only");
 
             context.runOnClient(client -> {
-                TeamLocatorClient.CONFIG.pathFindingMode = TeamConfig.PathFindingMode.UNDERGROUND;
+                TeamLocatorClient.CONFIG.pathFindingMode = TeamConfig.PathFindingMode.KEYBIND;
                 ClientState.reset();
             });
         }

@@ -93,7 +93,7 @@ public class TestPlayerGameTest implements FabricClientGameTest {
         context.waitTicks(5);
         context.runOnClient(client -> {
             check(ClientState.latest().isEmpty(), "none after leaving, got " + ClientState.latest().size());
-            TeamLocatorClient.CONFIG.pathFindingMode = TeamConfig.PathFindingMode.UNDERGROUND;
+            TeamLocatorClient.CONFIG.pathFindingMode = TeamConfig.PathFindingMode.KEYBIND;
         });
     }
 

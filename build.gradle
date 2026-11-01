@@ -27,6 +27,13 @@ repositories {
             includeGroup 'maven.modrinth'
         }
     }
+    // SporeUI builds not yet published, installed with publishToMavenLocal. Checked first, and only
+    // for dev.spog, so a local build of SporeUI wins over the published one of the same version.
+    mavenLocal {
+        content {
+            includeGroup 'dev.spog'
+        }
+    }
     // SporeUI, the shared config UI. One artifact per Minecraft version, so
     // each branch of this mod depends on the matching one.
     maven {

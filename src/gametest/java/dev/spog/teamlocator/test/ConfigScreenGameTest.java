@@ -66,6 +66,20 @@ public class ConfigScreenGameTest implements FabricClientGameTest {
             context.takeScreenshot("relay-" + tab.name().toLowerCase(Locale.ROOT));
         }
 
+        // Reset to Default asks first, then puts every setting back and keeps the trust list.
+        context.runOnClient(client -> screen.askToResetForTest());
+        context.waitTicks(5);
+        context.takeScreenshot("relay-reset-confirm");
+        context.runOnClient(client -> {
+            TeamLocatorClient.CONFIG.hudScale = 1.7;
+            TeamLocatorClient.CONFIG.chatPrefix = "!";
+            screen.resetToDefault();
+            check(TeamLocatorClient.CONFIG.hudScale == 1.0, "a setting is back to its default");
+            check("#".equals(TeamLocatorClient.CONFIG.chatPrefix), "and another");
+            check(TeamLocatorClient.CONFIG.global.trusted.size() == 2, "the trust list is kept");
+        });
+        context.waitTicks(5);
+
         // The harness requires the client to end on the title screen, so one
         // test cannot leave a screen open for the next to trip over.
         context.setScreen(TitleScreen::new);
@@ -73,5 +87,12 @@ public class ConfigScreenGameTest implements FabricClientGameTest {
         // A muted player is hidden everywhere, so leaving Notch muted would hide him from the tests
         // that follow.
         context.runOnClient(client -> TeamLocatorClient.CONFIG.global.trusted.clear());
+    }
+
+    private static void check(boolean ok, String what) {
+        System.out.println("ConfigScreenGameTest " + (ok ? "ok: " : "FAILED: ") + what);
+        if (!ok) {
+            throw new AssertionError(what);
+        }
     }
 }

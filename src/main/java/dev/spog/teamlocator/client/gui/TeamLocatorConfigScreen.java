@@ -4,11 +4,13 @@ import dev.spog.spore.ui.screen.SporeConfigScreen;
 import dev.spog.spore.ui.screen.SporeTab;
 import dev.spog.spore.ui.theme.SporeDraw;
 import dev.spog.spore.ui.theme.SporeTheme;
+import dev.spog.spore.ui.widget.SporeButton;
 import dev.spog.spore.ui.widget.SporeDropdown;
 import dev.spog.spore.ui.widget.SporeSlider;
 import dev.spog.spore.ui.widget.SporeTextBox;
 import dev.spog.teamlocator.client.PingPalette;
 import dev.spog.teamlocator.client.RelayLang;
+import dev.spog.teamlocator.client.RelayToasts;
 import dev.spog.teamlocator.client.Skins;
 import dev.spog.teamlocator.client.TeamLocatorClient;
 import dev.spog.teamlocator.client.compat.xaero.XaeroCompat;
@@ -55,6 +57,7 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
     public enum Tab implements SporeTab {
         GENERAL("relay.config.tab.general"),
         HUD("relay.config.tab.hud"),
+        TOASTS("relay.config.tab.toasts"),
         INTEGRATIONS("relay.config.tab.integrations"),
         TRUST("relay.config.tab.trust");
 
@@ -70,12 +73,8 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
         }
     }
 
-    /** The width of the relay address box, which is wider than a normal field. */
-    private static final int RELAY_BOX_W = 200;
 
-    /** The fixed, uneditable scheme shown inside the relay address box. */
-    private static final String SCHEME_LABEL = "wss://";
-
+    private final Screen parent;
     private final TeamConfig config;
 
     /**
@@ -100,7 +99,6 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
     private final SporeDropdown<TeamConfig.PathPearls> pathPearls;
 
     private final SporeTextBox nameInput;
-    private final SporeTextBox relayUrlInput;
     private final SporeTextBox chatPrefixInput;
     private final SporeTextBox primaryColorInput;
     private final SporeTextBox secondaryColorInput;
@@ -114,6 +112,7 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
 
     public TeamLocatorConfigScreen(Screen parent, TeamConfig config) {
         super(parent, Component.literal("Relay"), Tab.values(), Tab.GENERAL);
+        this.parent = parent;
         this.config = config;
 
         var font = Minecraft.getInstance().font;
@@ -158,14 +157,6 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
         chatPrefixInput.setMaxLength(1);
         chatPrefixInput.setValue(config.chatPrefix);
 
-        relayUrlInput = new SporeTextBox(font, RELAY_BOX_W, RelayLang.text("relay.config.relay_url"),
-                value -> {
-                    config.relayUrl = TeamConfig.normalizeRelayAddress(value);
-                    config.save();
-                });
-        relayUrlInput.setMaxLength(256);
-        relayUrlInput.setValue(config.relayUrl);
-
         nameInput = new SporeTextBox(font, 130, RelayLang.text("relay.config.add_player"), value -> {
         });
         nameInput.setMaxLength(16);
@@ -195,7 +186,6 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
     protected void init() {
         super.init();
         register(chatPrefixInput);
-        register(relayUrlInput);
         register(nameInput);
         register(primaryColorInput);
         register(secondaryColorInput);
@@ -215,12 +205,64 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
     }
 
     @Override
+    protected Component footerButtonLabel() {
+        return RelayLang.text("relay.config.reset");
+    }
+
+    @Override
+    protected SporeButton.Style footerButtonStyle() {
+        return SporeButton.Style.DANGER;
+    }
+
+    /**
+     * Reset to Default, once confirmed: every setting goes back to its default and the trust lists
+     * stay. The screen is rebuilt on the same tab, since its text boxes hold the old values.
+     */
+    @Override
+    protected void onFooterButton() {
+        confirm(RelayLang.text("relay.config.reset.confirm"),
+                RelayLang.text("relay.config.reset.confirm_button"), this::resetToDefault);
+    }
+
+    /** What Reset to Default does once confirmed; public for the tests, which skip the question. */
+    public void resetToDefault() {
+        config.resetSettings();
+        config.save();
+        TeamLocatorClient.syncToServer();
+        TeamLocatorConfigScreen fresh = new TeamLocatorConfigScreen(parent, config);
+        fresh.setActiveTab(activeTab());
+        Minecraft.getInstance().setScreenAndShow(fresh);
+    }
+
+    @Override
     protected void drawTab(Body body, Tab tab) {
         switch (tab) {
             case GENERAL -> drawGeneral(body);
             case HUD -> drawHud(body);
+            case TOASTS -> drawToasts(body);
             case INTEGRATIONS -> drawIntegrations(body);
             case TRUST -> drawTrust(body);
+        }
+    }
+
+    // ------------------------------------------------------------- Toasts
+
+    private void drawToasts(Body body) {
+        body.section(RelayLang.text("relay.config.section.general"));
+        body.toggle(RelayLang.text("relay.config.custom_toasts"), config.customToasts,
+                RelayLang.text("relay.config.custom_toasts.desc"), on -> {
+                    config.customToasts = on;
+                    config.save();
+                    // One in the new style, so the switch shows what it changed.
+                    RelayToasts.preview();
+                });
+
+        body.section(RelayLang.text("relay.config.section.shown_toasts"));
+        for (RelayToasts.Kind kind : RelayToasts.Kind.values()) {
+            body.toggle(RelayLang.text(kind.labelKey), RelayToasts.enabled(kind), null, on -> {
+                RelayToasts.setEnabled(kind, on);
+                config.save();
+            });
         }
     }
 
@@ -332,43 +374,6 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
         body.dropdown(RelayLang.text("relay.config.path_pearls"), pathPearls, config.pathPearls,
                 null);
 
-        body.section(RelayLang.text("relay.config.section.advanced"));
-        drawRelayAddress(body);
-    }
-
-    /**
-     * The relay address: a framed box with a fixed {@code wss://} prefix and
-     * the editable host after it, so the scheme reads as part of the field
-     * without being editable.
-     */
-    private void drawRelayAddress(Body body) {
-        var graphics = body.graphics();
-        var font = body.font();
-        int boxX = body.controlX();
-        int top = body.y() - 4;
-
-        body.graphics().text(font, RelayLang.text("relay.config.relay_url"),
-                body.x(), body.y(), SporeTheme.LABEL_COLOR, false);
-
-        // The box is placed after the prefix, and the frame is drawn around
-        // the whole thing, so the two read as one control.
-        relayUrlInput.place(graphics, boxX, top, RELAY_BOX_W, body.viewTop(), body.viewBottom(),
-                relayUrlInput.isFocused());
-        int prefixWidth = font.width(SCHEME_LABEL);
-        graphics.text(font, Component.literal(SCHEME_LABEL), boxX + 5,
-                top + (SporeTheme.CONTROL_H - font.lineHeight) / 2, SporeTheme.MUTED_COLOR, false);
-        relayUrlInput.widget().setX(boxX + 5 + prefixWidth);
-        relayUrlInput.widget().setWidth(RELAY_BOX_W - 10 - prefixWidth);
-
-        // Clicking the prefix focuses the field too: the whole frame is one
-        // text box as far as anyone looking at it is concerned.
-        body.addZone(new dev.spog.spore.ui.screen.Zone(boxX, top, boxX + RELAY_BOX_W,
-                top + SporeTheme.CONTROL_H, () -> setFocused(relayUrlInput.widget()),
-                CursorTypes.IBEAM));
-        body.tooltipFor(body.x(), body.y() - 2,
-                body.x() + font.width(RelayLang.text("relay.config.relay_url")),
-                body.y() + 10, RelayLang.text("relay.config.relay_url.desc"));
-        body.advance(SporeTheme.ROW_HEIGHT + 6);
     }
 
     /**

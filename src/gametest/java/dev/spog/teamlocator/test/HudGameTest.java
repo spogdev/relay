@@ -86,7 +86,7 @@ public class HudGameTest implements FabricClientGameTest {
             shoot(context, "hud-left-no-coords");
 
             context.runOnClient(client -> {
-                TeamLocatorClient.CONFIG.pathFindingMode = TeamConfig.PathFindingMode.UNDERGROUND;
+                TeamLocatorClient.CONFIG.pathFindingMode = TeamConfig.PathFindingMode.KEYBIND;
                 ClientState.reset();
             });
         }

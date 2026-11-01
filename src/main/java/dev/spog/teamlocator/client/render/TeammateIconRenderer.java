@@ -142,7 +142,7 @@ public final class TeammateIconRenderer implements HudElement {
             return;
         }
         Identifier dimension = mc.player.getEntityWorld().getRegistryKey().getValue();
-        List<TrackedPos> teammates = ClientState.onServer(WorldIdentity.current(mc));
+        List<TrackedPos> teammates = WorldIdentity.here(mc);
         if (teammates.isEmpty()) {
             return;
         }

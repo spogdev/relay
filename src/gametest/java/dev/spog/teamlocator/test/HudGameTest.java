@@ -58,11 +58,18 @@ public class HudGameTest implements FabricClientGameTest {
             context.runOnClient(client -> {
                 String ours = WorldIdentity.current(client);
                 check(ours != null, "our own server is known in a world, got " + ours);
-                List<TrackedPos> here = ClientState.onServer(ours);
+                List<TrackedPos> here = WorldIdentity.here(client);
                 check(here.stream().noneMatch(p -> p.id().equals(DINNERBONE)),
                         "a teammate on another server is not drawn in this world");
                 check(here.stream().anyMatch(p -> p.id().equals(NOTCH)),
                         "a teammate on ours, or not saying, still is");
+                // The tag says elsewhere, but the tab list says here, and the tab list wins: this
+                // is a server that sends each player a different seed.
+                TrackedPos inTabList = new TrackedPos(client.player.getUuid(), 0, 0, 0,
+                        Identifier.ofVanilla("overworld"), List.of(), 20.0f, null,
+                        "elsewhere.example.net:25565/0");
+                check(WorldIdentity.sameServer(client, inTabList),
+                        "someone in our tab list is here, whatever their tag says");
                 check(PathTracker.route(DINNERBONE) == null,
                         "no route to a teammate on another server, however close");
 

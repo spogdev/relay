@@ -1,6 +1,5 @@
 package dev.spog.teamlocator.client.path;
 
-import dev.spog.teamlocator.client.ClientState;
 import dev.spog.teamlocator.client.TeamLocatorClient;
 import dev.spog.teamlocator.client.TrackedPos;
 import dev.spog.teamlocator.client.WorldIdentity;
@@ -234,7 +233,7 @@ public final class PathTracker {
         };
 
         Set<UUID> wanted = new HashSet<>();
-        for (TrackedPos pos : ClientState.onServer(WorldIdentity.current(mc))) {
+        for (TrackedPos pos : WorldIdentity.here(mc)) {
             if (pos.id().equals(player.getUuid())
                     || !pos.dimension().equals(level.getRegistryKey().getValue())) {
                 continue;

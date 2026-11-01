@@ -7,6 +7,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.TransferState;
 import net.minecraft.client.multiplayer.resolver.ServerAddress;
 
+import java.util.List;
 import java.util.Locale;
 
 /**
@@ -23,6 +24,11 @@ import java.util.Locale;
  * </ul>
  * A server that hides its seed sends the same value from every backend, which reads as one server
  * -- how everything behaved before this existed.
+ *
+ * <p>Those are only hints, and they can differ for two players side by side: a server may send each
+ * world its own seed or randomise it per player against seed cracking, and one player may have been
+ * transferred in while the other joined directly. So a differing tag only counts when nothing says
+ * otherwise: see {@link #sameServer}.
  */
 @Environment(EnvType.CLIENT)
 public final class WorldIdentity {
@@ -36,6 +42,29 @@ public final class WorldIdentity {
     public static void connecting(ServerAddress address, TransferState transfer) {
         transferredTo = transfer == null ? null
                 : address.getHost().toLowerCase(Locale.ROOT) + ":" + address.getPort();
+    }
+
+    /**
+     * Whether a teammate is on our server. Being in our tab list or loaded in our world is proof the
+     * game itself gives us, so it wins over the tags; only someone with neither and a different tag
+     * counts as elsewhere. A network sharing one tab list across its servers reads as one server,
+     * which is the safe way to be wrong: they show as they did before servers could be told apart.
+     */
+    public static boolean sameServer(Minecraft mc, TrackedPos teammate) {
+        if (teammate.onServer(current(mc))) {
+            return true;
+        }
+        if (mc.getConnection() != null && mc.getConnection().getPlayerInfo(teammate.id()) != null) {
+            return true;
+        }
+        return mc.level != null && mc.level.getPlayerByUUID(teammate.id()) != null;
+    }
+
+    /** Teammates to draw in this world: {@link ClientState#latest()}, less those elsewhere. */
+    public static List<TrackedPos> here(Minecraft mc) {
+        List<TrackedPos> out = ClientState.latest();
+        out.removeIf(p -> !sameServer(mc, p));
+        return out;
     }
 
     /** This client's server and world, as sent with its position; null when not in a world. */

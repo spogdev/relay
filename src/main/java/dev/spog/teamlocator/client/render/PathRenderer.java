@@ -3,7 +3,6 @@ package dev.spog.teamlocator.client.render;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.spog.teamlocator.TeamLocatorConstants;
-import dev.spog.teamlocator.client.ClientState;
 import dev.spog.teamlocator.client.TeamLocatorClient;
 import dev.spog.teamlocator.client.TrackedPos;
 import dev.spog.teamlocator.client.WorldIdentity;
@@ -98,7 +97,7 @@ public final class PathRenderer {
             // Where you are this frame, between ticks, so the join does not lag or jitter.
             Vec3 feet = mc.player.getPosition(mc.getDeltaTracker().getGameTimeDeltaPartialTick(false))
                     .add(0, LIFT, 0);
-            for (TrackedPos teammate : ClientState.onServer(WorldIdentity.current(mc))) {
+            for (TrackedPos teammate : WorldIdentity.here(mc)) {
                 List<PathFinder.Point> route = PathTracker.route(teammate.id());
                 if (route == null || route.size() < 2) {
                     continue;

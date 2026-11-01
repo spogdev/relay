@@ -170,10 +170,40 @@ public final class RelayLang {
      * A key's text, with {@code %s} placeholders filled.
      *
      * <p>Returns a literal component, never a translatable one, so the string is already resolved by
-     * the time the game sees it.
+     * the time the game sees it. An argument that is itself a component goes in as one, keeping its
+     * own colour; formatting it as a string would print its debug form instead of its text.
      */
     public static MutableText text(String key, Object... args) {
+        for (Object arg : args) {
+            if (arg instanceof Text) {
+                return spliced(raw(key), args);
+            }
+        }
         return Text.literal(string(key, args));
+    }
+
+    /** {@code pattern} as a component, with its {@code %s} placeholders replaced by {@code args}. */
+    private static MutableText spliced(String pattern, Object[] args) {
+        MutableText out = Text.empty();
+        StringBuilder plain = new StringBuilder();
+        int next = 0;
+        for (int i = 0; i < pattern.length(); i++) {
+            char c = pattern.charAt(i);
+            char after = i + 1 < pattern.length() ? pattern.charAt(i + 1) : 0;
+            if (c == '%' && after == 's' && next < args.length) {
+                out.append(Text.literal(plain.toString()));
+                plain.setLength(0);
+                Object arg = args[next++];
+                out.append(arg instanceof Text part ? part : Text.literal(String.valueOf(arg)));
+                i++;
+            } else if (c == '%' && after == '%') {
+                plain.append('%');
+                i++;
+            } else {
+                plain.append(c);
+            }
+        }
+        return out.append(Text.literal(plain.toString()));
     }
 
     /** As {@link #text} but plain, for the places that want a {@code String}. */

@@ -2,6 +2,8 @@ package dev.spog.teamlocator.test;
 
 import dev.spog.teamlocator.client.ClientState;
 import dev.spog.teamlocator.client.PlayerNames;
+import dev.spog.teamlocator.client.RelayChat;
+import dev.spog.teamlocator.client.RelayLang;
 import dev.spog.teamlocator.client.TeamLocatorClient;
 import dev.spog.teamlocator.client.TrackedPos;
 import dev.spog.teamlocator.client.config.TeamConfig;
@@ -33,6 +35,13 @@ public class TestPlayerGameTest implements FabricClientGameTest {
                     MathHelper.floor(client.player.getX()),
                     MathHelper.floor(client.player.getY() + 0.01),
                     MathHelper.floor(client.player.getZ())});
+
+            // A coloured name in a message reads as the name, not the component's debug form.
+            context.runOnClient(client -> {
+                String added = RelayLang.text("relay.toggle_target.added", RelayChat.value("Notch"))
+                        .getString();
+                check("Added Notch to your trust list".equals(added), "chat shows the name, got " + added);
+            });
 
             context.runOnClient(client -> client.getNetworkHandler().sendChatCommand("relaytestplayer"));
             context.waitTicks(5);

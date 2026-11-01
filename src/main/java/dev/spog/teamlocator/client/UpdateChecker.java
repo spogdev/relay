@@ -29,7 +29,7 @@ import java.time.Duration;
  */
 @Environment(EnvType.CLIENT)
 public final class UpdateChecker {
-    private static final String PROJECT = "pvprelay";
+    private static final String PROJECT = "relay";
     private static final Gson GSON = new Gson();
     private static final HttpClient HTTP = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(10))

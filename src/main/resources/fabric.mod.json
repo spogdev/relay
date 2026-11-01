@@ -10,7 +10,7 @@
   "license": "MIT",
   "icon": "assets/relay/icon.png",
   "contact": {
-    "homepage": "https://modrinth.com/mod/pvprelay",
+    "homepage": "https://modrinth.com/mod/relay",
     "issues": "https://github.com/spogdev/relay/issues"
   },
   "environment": "client",

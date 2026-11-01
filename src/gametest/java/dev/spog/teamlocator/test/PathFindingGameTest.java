@@ -87,6 +87,20 @@ public class PathFindingGameTest implements FabricClientGameTest {
                     "the route walks through the doorway, got " + walked);
             context.takeScreenshot("path-doorway");
 
+            // A wall six blocks high, too tall to jump and too long to walk round quickly, with the
+            // teammate on top: the route pearls up onto it.
+            int cz = z + 60;
+            world.getServer().runCommand("fill " + (x + 5) + " " + y + " " + (cz - 20) + " "
+                    + (x + 8) + " " + (y + 5) + " " + (cz + 20) + " minecraft:stone");
+            world.getServer().runCommand("tp @a " + x + " " + y + " " + cz + " -90 -10");
+            report(context, x + 7, y + 6, cz);
+            List<PathFinder.Point> climbed = context.computeOnClient(client -> PathTracker.route(NOTCH));
+            check(climbed != null && climbed.stream().anyMatch(p -> p.pearl() && p.y() >= y + 5.9),
+                    "the route pearls up onto the wall, got " + climbed);
+            context.takeScreenshot("path-climb");
+            world.getServer().runCommand("tp @a " + x + " " + y + " " + z + " -90 25");
+            report(context, x + 10, y, z);
+
             // Keybind Only: the route is still kept ready, but nothing is drawn without the key.
             context.runOnClient(client ->
                     TeamLocatorClient.CONFIG.pathFindingMode = TeamConfig.PathFindingMode.KEYBIND);

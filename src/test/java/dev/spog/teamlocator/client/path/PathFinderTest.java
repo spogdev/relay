@@ -117,7 +117,8 @@ class PathFinderTest {
 
     @Test
     void noRouteWhenTheHoleIsBarred() {
-        Grid grid = new Grid().wall(5, 4).set(5, 1, 0, BARS);
+        // Too tall to pearl up onto, as well.
+        Grid grid = new Grid().wall(5, PathFinder.CLIMB_HEIGHT + 4).set(5, 1, 0, BARS);
         PathFinder search = run(grid, 0, 0, 10, 0);
         assertEquals(PathFinder.State.FAILED, search.state(), () -> "found " + search.path());
     }
@@ -215,6 +216,59 @@ class PathFinderTest {
     void neverPearlsWhenPearlsAreOff() {
         Grid grid = new Grid().wall(5, 4).set(5, 1, 0, Cell.AIR);
         assertEquals(PathFinder.State.FAILED, run(grid, 0, 1, 0, 10, 1, 0, false).state());
+    }
+
+    @Test
+    void pearlsUpOntoAWallTooTallToJump() {
+        Grid grid = new Grid().wall(5, 6);
+        PathFinder search = run(grid, 0, 1, 0, 5, 7, 0, true);
+        assertEquals(PathFinder.State.FOUND, search.state());
+        PathFinder.Point landed = search.path().stream().filter(PathFinder.Point::pearl).findFirst().orElseThrow();
+        assertEquals(7.0, landed.y(), 1e-9, "lands on top of the wall");
+        assertEquals(5.0, landed.gapX(), 1e-9, "the arc goes over the face of the wall");
+        assertEquals(8.0, landed.gapY(), 1e-9, "a block above the lip");
+    }
+
+    @Test
+    void climbsATallWallALedgeAtATime() {
+        // A cliff 24 blocks high, too tall for one throw, with a ledge half way up.
+        Grid grid = new Grid();
+        for (int x = 5; x <= 12; x++) {
+            int height = x <= 6 ? 12 : 24;
+            for (int z = -SIZE; z <= SIZE; z++) {
+                for (int y = 1; y <= height; y++) {
+                    grid.set(x, y, z, Cell.SOLID);
+                }
+            }
+        }
+        PathFinder search = run(grid, 0, 1, 0, 10, 25, 0, true);
+        assertEquals(PathFinder.State.FOUND, search.state(), () -> "found " + search.path());
+        assertEquals(2, pearls(search.path()), "one throw to the ledge, one to the top");
+    }
+
+    @Test
+    void cannotPearlUpAWallTooTallWithNoLedge() {
+        Grid grid = new Grid();
+        for (int x = 5; x <= 12; x++) {
+            for (int z = -SIZE; z <= SIZE; z++) {
+                for (int y = 1; y <= 24; y++) {
+                    grid.set(x, y, z, Cell.SOLID);
+                }
+            }
+        }
+        assertEquals(PathFinder.State.FAILED, run(grid, 0, 1, 0, 10, 25, 0, true).state());
+    }
+
+    @Test
+    void noClimbWithARoofOverhead() {
+        // The same wall, but the player stands under an overhang: there is nowhere to throw up.
+        Grid grid = new Grid().wall(5, 6);
+        for (int x = -SIZE; x <= 4; x++) {
+            for (int z = -SIZE; z <= SIZE; z++) {
+                grid.set(x, 4, z, Cell.SOLID);
+            }
+        }
+        assertEquals(PathFinder.State.FAILED, run(grid, 0, 1, 0, 5, 7, 0, true).state());
     }
 
     @Test

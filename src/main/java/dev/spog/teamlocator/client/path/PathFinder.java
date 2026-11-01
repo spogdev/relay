@@ -31,6 +31,10 @@ import java.util.PriorityQueue;
  * the player would stand just past it. Pearling costs more than walking the same
  * distance, so a route only uses one when walking round is longer.
  *
+ * <p><b>Climbing.</b> A wall too tall to jump can be climbed with a pearl thrown up onto it, up to
+ * {@value #CLIMB_HEIGHT} blocks, when the pearl has room to go up past the player and over the lip.
+ * A taller wall with ledges is climbed a ledge at a time: each throw is its own step of the route.
+ *
  * <p><b>Speed.</b> The search can be weighted: a weight above 1 trusts the straight-line distance to
  * the goal more than the cost so far, which finds a route after looking at a small fraction of the
  * positions, at the price of one that may be a little longer than the best. The tracker runs a
@@ -65,7 +69,14 @@ public final class PathFinder {
     /** The furthest fall into water a route takes, which does no damage at any height. */
     static final int MAX_WATER_FALL = 64;
     /** The deepest wall, in blocks, a pearl is thrown through. */
-    static final int PEARL_REACH = 3;
+    static final int PEARL_REACH = 6;
+    /**
+     * The highest a pearl is thrown up onto a wall, in blocks. Well within an ender pearl's range;
+     * a taller wall is climbed in stages, from one ledge to the next.
+     */
+    static final int CLIMB_HEIGHT = 16;
+    /** How far onto the top of a wall, in blocks from its face, a climbing pearl may land. */
+    static final int CLIMB_REACH = 3;
     /** Half the pearl's size, used to fit it through a gap. */
     private static final double PEARL_HALF = 0.125;
     /**
@@ -380,7 +391,64 @@ public final class PathFinder {
                     }
                 }
             }
+            climbs(n, dx, dz);
         }
+    }
+
+    /**
+     * Links {@code n}, up against a wall, to the places on top of it a pearl thrown up could land:
+     * the lowest standing spot in each of the next {@link #CLIMB_REACH} columns that is too high to
+     * jump to, up to {@link #CLIMB_HEIGHT} above. The pearl needs open air above the player's head
+     * up to the lip and across the top to where it lands; the arc is drawn through the lip.
+     */
+    private void climbs(Node n, int dx, int dz) {
+        double f = n.floor;
+        int headRow = (int) Math.floor(f + PLAYER_HEIGHT);
+        for (int k = 1; k <= CLIMB_REACH; k++) {
+            int lx = n.x + dx * k;
+            int lz = n.z + dz * k;
+            for (int ty = n.y + 2; ty <= n.y + CLIMB_HEIGHT; ty++) {
+                double tf = floor(lx, ty, lz);
+                if (Double.isNaN(tf) || tf - f <= JUMP_HEIGHT + EPS) {
+                    continue;
+                }
+                if (pearlCanClimb(n, dx, dz, k, headRow, ty)) {
+                    double rise = tf - f;
+                    Node to = relax(n, lx, ty, lz, tf, PEARL + Math.sqrt(k * k + rise * rise) * WALK);
+                    if (to != null) {
+                        // Over the lip: the top of the face the pearl goes up, where it tips over.
+                        to.pearl = true;
+                        to.gapX = n.x + 0.5 + dx * 0.5;
+                        to.gapY = tf + 1.0;
+                        to.gapZ = n.z + 0.5 + dz * 0.5;
+                    }
+                }
+                break; // the lowest spot in this column; anything higher is a further throw
+            }
+        }
+    }
+
+    /**
+     * Whether a pearl thrown up from {@code n} has room to land at row {@code ty}, {@code k} columns
+     * on: open air in the player's own column from above their head to two rows over the landing,
+     * and over the top of the wall from there to the landing column.
+     */
+    private boolean pearlCanClimb(Node n, int dx, int dz, int k, int headRow, int ty) {
+        for (int y = headRow; y <= ty + 1; y++) {
+            if (terrain.cell(n.x, y, n.z).boxCount() > 0) {
+                return false;
+            }
+        }
+        // The columns crossed before the landing one, whose own room is already known: anything in
+        // the way there means the lip is higher than where the pearl lands.
+        for (int i = 1; i < k; i++) {
+            int cx = n.x + dx * i;
+            int cz = n.z + dz * i;
+            if (terrain.cell(cx, ty, cz).boxCount() > 0 || terrain.cell(cx, ty + 1, cz).boxCount() > 0) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**

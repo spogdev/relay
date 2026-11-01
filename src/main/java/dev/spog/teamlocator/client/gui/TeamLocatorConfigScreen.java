@@ -224,6 +224,11 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
                 RelayLang.text("relay.config.reset.confirm_button"), this::resetToDefault);
     }
 
+    /** Presses Reset to Default, for the tests, which screenshot the question it asks. */
+    public void askToResetForTest() {
+        onFooterButton();
+    }
+
     /** What Reset to Default does once confirmed; public for the tests, which skip the question. */
     public void resetToDefault() {
         config.resetSettings();

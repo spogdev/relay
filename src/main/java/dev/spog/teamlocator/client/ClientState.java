@@ -135,16 +135,6 @@ public final class ClientState {
         return out;
     }
 
-    /**
-     * {@link #latest()}, less anyone on another server of the network -- for everything that draws
-     * teammates in the world, where their coordinates would point at somewhere else entirely.
-     */
-    public static List<TrackedPos> onServer(String ourWorld) {
-        List<TrackedPos> out = latest();
-        out.removeIf(p -> !p.onServer(ourWorld));
-        return out;
-    }
-
     /** Forget one player's position at once, rather than waiting for it to expire. */
     public static void remove(UUID player) {
         positions.remove(player);

@@ -125,7 +125,6 @@ public class TeamHud implements HudElement {
 
         Font font = mc.font;
         Identifier viewerDim = mc.player.level().dimension().identifier();
-        String ourWorld = WorldIdentity.current(mc);
         String otherServer = RelayLang.text("relay.hud.other_server").getString();
 
         // First pass: build the rows so we know their widths before placing anything. A player
@@ -151,7 +150,7 @@ public class TeamHud implements HudElement {
             // Trailing spaces only pad toward what follows; without coords the name would
             // otherwise carry a dangling gap before the armor icons.
             // Shown whether or not coords are: which server they are on matters either way.
-            String server = e.onServer(ourWorld) ? null : otherServer;
+            String server = WorldIdentity.sameServer(mc, e) ? null : otherServer;
             boolean showCoords = config.hudShowCoords && server == null;
             // Same resolution order the in-world marker uses: the name stored against this player in
             // the trust list (always present for someone you trust), then the tab list, then a short

@@ -85,7 +85,7 @@ public final class XaeroWorldMapTracker implements IPlayerTrackerSystem<TrackedP
             return Collections.emptyIterator();
         }
         // Not those on another server of the network: their coordinates are somewhere else.
-        List<TrackedPos> live = ClientState.onServer(WorldIdentity.current(Minecraft.getInstance()));
+        List<TrackedPos> live = WorldIdentity.here(Minecraft.getInstance());
         Set<UUID> seen = new HashSet<>();
         List<TrackedPos> out = new ArrayList<>(live.size());
         for (TrackedPos pos : live) {

@@ -1,5 +1,6 @@
 package dev.spog.teamlocator.test;
 
+import dev.spog.spore.ui.toast.SporeToast;
 import dev.spog.spore.ui.widget.SporeButton;
 import dev.spog.teamlocator.client.RelayLang;
 import com.mojang.blaze3d.platform.InputConstants;
@@ -10,6 +11,7 @@ import dev.spog.teamlocator.client.gui.TeamLocatorConfigScreen;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.minecraft.client.gui.screens.TitleScreen;
+import net.minecraft.network.chat.Component;
 
 import javax.imageio.ImageIO;
 import java.io.IOException;
@@ -74,6 +76,12 @@ public class ConfigScreenGameTest implements FabricClientGameTest {
             context.waitTicks(5);
             context.takeScreenshot("relay-" + tab.name().toLowerCase(Locale.ROOT));
         }
+
+        // A toast, once it has finished sliding in, for the screenshot.
+        context.runOnClient(client -> SporeToast.show(Component.literal("Connection lost"),
+                Component.literal("Relay will keep trying to reconnect")));
+        context.waitTicks(20);
+        context.takeScreenshot("spore-toast");
 
         // Clicking a button focuses it, which must not leave it lit once the pointer has gone. Done
         // with real input, at GUI scale 1, so the cursor and the screenshot share the screen's pixels.

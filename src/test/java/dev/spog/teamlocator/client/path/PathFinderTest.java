@@ -27,6 +27,10 @@ class PathFinderTest {
     /** A thin panel along the -Z face, running the same way as someone walking along X. */
     private static final Cell PANEL_ALONG_X = new Cell(new double[] {0, 0, 0, 1, 1, 0.1875}, false, false, false, false);
     private static final Cell LADDER = new Cell(new double[] {0, 0, 0, 0.1875, 1, 1}, false, true, false, false);
+    private static final Cell CARPET = new Cell(new double[] {0, 0, 0, 1, 0.0625, 1}, false, false, false, false);
+    /** A stair going up towards +X: the low half on the -X side, the high half on the +X side. */
+    private static final Cell STAIR = new Cell(new double[] {0, 0, 0, 1, 0.5, 1, 0.5, 0.5, 0, 1, 1, 1}, false, false, false, false);
+    private static final Cell WATER = new Cell(null, true, false, false, false);
 
     private static final class Grid implements Terrain {
         final Map<Long, Cell> cells = new HashMap<>();
@@ -231,17 +235,17 @@ class PathFinderTest {
 
     @Test
     void climbsATallWallALedgeAtATime() {
-        // A cliff 24 blocks high, too tall for one throw, with a ledge half way up.
+        // A cliff 40 blocks high, too tall for one throw, with a ledge half way up.
         Grid grid = new Grid();
         for (int x = 5; x <= 12; x++) {
-            int height = x <= 6 ? 12 : 24;
+            int height = x <= 6 ? 20 : 40;
             for (int z = -SIZE; z <= SIZE; z++) {
                 for (int y = 1; y <= height; y++) {
                     grid.set(x, y, z, Cell.SOLID);
                 }
             }
         }
-        PathFinder search = run(grid, 0, 1, 0, 10, 25, 0, true);
+        PathFinder search = run(grid, 0, 1, 0, 10, 41, 0, true);
         assertEquals(PathFinder.State.FOUND, search.state(), () -> "found " + search.path());
         assertEquals(2, pearls(search.path()), "one throw to the ledge, one to the top");
     }
@@ -251,12 +255,12 @@ class PathFinderTest {
         Grid grid = new Grid();
         for (int x = 5; x <= 12; x++) {
             for (int z = -SIZE; z <= SIZE; z++) {
-                for (int y = 1; y <= 24; y++) {
+                for (int y = 1; y <= 36; y++) {
                     grid.set(x, y, z, Cell.SOLID);
                 }
             }
         }
-        assertEquals(PathFinder.State.FAILED, run(grid, 0, 1, 0, 10, 25, 0, true).state());
+        assertEquals(PathFinder.State.FAILED, run(grid, 0, 1, 0, 10, 37, 0, true).state());
     }
 
     @Test
@@ -269,6 +273,195 @@ class PathFinderTest {
             }
         }
         assertEquals(PathFinder.State.FAILED, run(grid, 0, 1, 0, 5, 7, 0, true).state());
+    }
+
+    @Test
+    void pearlsUpAsHighAsAPearlGoes() {
+        int height = PathFinder.CLIMB_HEIGHT - 1;
+        PathFinder search = run(new Grid().wall(5, height), 0, 1, 0, 5, height + 1, 0, true);
+        assertEquals(PathFinder.State.FOUND, search.state(), () -> "found " + search.path());
+        assertEquals(1, pearls(search.path()));
+    }
+
+    @Test
+    void throwsOverAWallWithNoGap() {
+        Grid grid = new Grid().wall(5, 10);
+        PathFinder search = run(grid, 0, 1, 0, 12, 1, 0, true);
+        assertEquals(PathFinder.State.FOUND, search.state(), () -> "found " + search.path());
+        PathFinder.Point landed = search.path().stream().filter(PathFinder.Point::pearl).findFirst().orElseThrow();
+        assertTrue(landed.x() > 6 || landed.y() > 10, () -> "gets over it, got " + landed);
+        assertTrue(landed.gapY() > 11, () -> "the arc clears the top of the wall, got " + landed);
+    }
+
+    @Test
+    void throwsAcrossARavine() {
+        // A gap across the whole world, 25 blocks wide and too deep to climb out of.
+        Grid grid = new Grid();
+        for (int x = -8; x <= 16; x++) {
+            for (int z = -SIZE; z <= SIZE; z++) {
+                for (int y = 0; y >= -39; y--) {
+                    grid.set(x, y, z, Cell.AIR);
+                }
+            }
+        }
+        PathFinder search = run(grid, -12, 1, 0, 19, 1, 0, true);
+        assertEquals(PathFinder.State.FOUND, search.state(), () -> "found " + search.path());
+        assertEquals(1, pearls(search.path()), "one long throw");
+        PathFinder.Point landed = search.path().stream().filter(PathFinder.Point::pearl).findFirst().orElseThrow();
+        assertTrue(landed.x() > 16 && landed.y() == 1.0, () -> "lands on the far side, got " + landed);
+        assertTrue(landed.gapY() < 8, () -> "thrown flat rather than way up in the air, got " + landed);
+    }
+
+    @Test
+    void throwsAcrossALakeRatherThanSwimming() {
+        Grid grid = new Grid();
+        for (int x = -10; x <= 15; x++) {
+            for (int z = -SIZE; z <= SIZE; z++) {
+                grid.set(x, 0, z, WATER);
+            }
+        }
+        PathFinder search = run(grid, -13, 1, 0, 18, 1, 0, true);
+        assertEquals(PathFinder.State.FOUND, search.state());
+        assertEquals(1, pearls(search.path()));
+        assertFalse(search.path().stream().anyMatch(p -> p.y() < 1), "never gets wet");
+    }
+
+    @Test
+    void neverThrowsAcrossOpenGround() {
+        assertEquals(0, pearls(run(new Grid(), -18, 1, 0, 18, 1, 10, true).path()));
+    }
+
+    @Test
+    void walksOverCarpetInADoorwayRatherThanPearling() {
+        // Two blocks of room over the carpet: plenty, however it looks to a pearl.
+        Grid grid = new Grid().wall(5, 4).set(5, 1, 0, CARPET).set(5, 2, 0, Cell.AIR);
+        PathFinder search = run(grid, 0, 0, 10, 0);
+        assertEquals(PathFinder.State.FOUND, search.state());
+        assertEquals(0, pearls(search.path()), () -> "got " + search.path());
+    }
+
+    @Test
+    void walksOverCarpetAtTheEdgeOfADropRatherThanPearling() {
+        // A carpet with a short drop past it. A pearl over it used to land at the bottom for free.
+        Grid grid = new Grid();
+        for (int z = -SIZE; z <= SIZE; z++) {
+            grid.set(4, 1, z, CARPET);
+            for (int x = 5; x <= SIZE; x++) {
+                for (int y = 0; y >= -4; y--) {
+                    grid.set(x, y, z, Cell.AIR);
+                }
+            }
+        }
+        PathFinder search = run(grid, 0, 1, 0, 10, -4, 0, true);
+        assertEquals(PathFinder.State.FOUND, search.state());
+        assertEquals(0, pearls(search.path()), () -> "got " + search.path());
+    }
+
+    @Test
+    void cutsCornersOverCarpet() {
+        // A carpet beside the way is no corner to snag on: the diagonal costs the same as bare floor.
+        Grid grid = new Grid();
+        for (int x = -SIZE; x <= SIZE; x++) {
+            for (int z = -SIZE; z <= SIZE; z++) {
+                grid.set(x, 1, z, CARPET);
+            }
+        }
+        double carpeted = run(grid, 0, 1, 0, 10, 1, 10, true).pathCost();
+        double bare = run(new Grid(), 0, 1, 0, 10, 1, 10, true).pathCost();
+        assertEquals(bare, carpeted, 1e-9);
+    }
+
+    /** Stairs up towards +X across the world's width, to a platform level with the last of them. */
+    private static Grid stairs(int firstX, int steps) {
+        Grid grid = new Grid();
+        for (int z = -SIZE; z <= SIZE; z++) {
+            for (int x = firstX; x <= SIZE; x++) {
+                int i = x - firstX;
+                for (int y = 1; y <= Math.min(i, steps); y++) {
+                    grid.set(x, y, z, Cell.SOLID);
+                }
+                if (i < steps) {
+                    grid.set(x, 1 + i, z, STAIR);
+                }
+            }
+        }
+        return grid;
+    }
+
+    @Test
+    void walksUpStairsRatherThanPearling() {
+        Grid grid = stairs(2, 10);
+        PathFinder search = run(grid, 0, 1, 0, 15, 11, 0, true);
+        assertEquals(PathFinder.State.FOUND, search.state());
+        assertEquals(0, pearls(search.path()), () -> "got " + search.path());
+        // Each stair is one walked block and no more: nobody jumps up stairs.
+        assertEquals(search.path().size() - 1, search.pathCost(), 1e-9);
+    }
+
+    @Test
+    void walksUpStairsUnderARoofRatherThanPearling() {
+        // Three blocks of room over every stair and no more, as in a stairwell.
+        Grid grid = stairs(2, 10);
+        for (int z = -SIZE; z <= SIZE; z++) {
+            for (int x = -SIZE; x <= SIZE; x++) {
+                int floor = x < 2 ? 1 : Math.min(x, 11);
+                grid.set(x, floor + 3, z, Cell.SOLID);
+            }
+        }
+        PathFinder search = run(grid, 0, 1, 0, 15, 11, 0, true);
+        assertEquals(PathFinder.State.FOUND, search.state());
+        assertEquals(0, pearls(search.path()), () -> "got " + search.path());
+    }
+
+    @Test
+    void jumpsOntoAStairFromBehind() {
+        // Coming at its high side there is no low half to step on, so it takes a jump.
+        Grid grid = new Grid().wall(5, 0);
+        for (int z = -SIZE; z <= SIZE; z++) {
+            grid.set(5, 1, z, STAIR);
+        }
+        double behind = run(grid, 10, 1, 0, 3, 1, 0, true).pathCost();
+        double front = run(grid, 3, 1, 0, 10, 1, 0, true).pathCost();
+        assertTrue(behind > front, () -> "from behind " + behind + ", from the front " + front);
+    }
+
+    @Test
+    void anEstimateNeverCostsTheBestRoute() {
+        // Terraces with drops and pearls to choose from: what an estimate that is too high gets wrong.
+        Grid grid = new Grid();
+        for (int x = -SIZE; x <= SIZE; x++) {
+            int height = Math.max(0, x / 4) * 3;
+            for (int z = -SIZE; z <= SIZE; z++) {
+                for (int y = 1; y <= height; y++) {
+                    grid.set(x, y, z, Cell.SOLID);
+                }
+            }
+        }
+        for (int[] ends : new int[][] {{18, 13, 0, -10, 1, 5}, {-10, 1, 5, 18, 13, 0}, {8, 7, 3, -18, 1, -15}}) {
+            double best = search(grid, ends, 1.0).pathCost();
+            for (double weight : new double[] {1.1, 1.25, 1.5, 2.0}) {
+                double cost = search(grid, ends, weight).pathCost();
+                assertTrue(best <= cost + 1e-9, () -> "weight " + weight + " beat the best: " + cost + " against " + best);
+                assertTrue(cost <= best * weight + 1e-9, () -> "weight " + weight + " went past its bound: " + cost + " against " + best);
+            }
+        }
+    }
+
+    private static PathFinder search(Grid grid, int[] e, double weight) {
+        PathFinder search = new PathFinder(grid, e[0], e[1], e[2], e[3], e[4], e[5], 50_000, weight, true);
+        while (search.step(1000) == PathFinder.State.RUNNING) {
+            // keep going
+        }
+        assertEquals(PathFinder.State.FOUND, search.state());
+        return search;
+    }
+
+    @Test
+    void aRouteAddsUpToWhatItCosts() {
+        Grid grid = new Grid().wall(5, 4).set(5, 1, 0, Cell.AIR);
+        PathFinder search = run(grid, 0, 0, 10, 0);
+        double total = search.path().stream().mapToDouble(PathFinder.Point::cost).sum();
+        assertEquals(search.pathCost(), total, 1e-9);
     }
 
     @Test

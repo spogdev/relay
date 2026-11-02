@@ -47,12 +47,12 @@ class PathFinderBenchmarkTest {
     }
 
     @Test
-    void quickSearchFindsANearlyAsGoodRouteLookingAtFarLess() {
+    void quickSearchFindsANearlyAsGoodRouteLookingAtLess() {
         PathFinder exact = run(1.0);
-        PathFinder quick = run(2.0);
-        assertTrue(quick.visited() * 10 < exact.visited(),
+        PathFinder quick = run(1.25);
+        assertTrue(quick.visited() * 2 < exact.visited(),
                 "quick looked at " + quick.visited() + ", exact at " + exact.visited());
-        assertTrue(quick.pathCost() <= exact.pathCost() * 1.15,
+        assertTrue(quick.pathCost() <= exact.pathCost() * 1.1,
                 "quick route costs " + quick.pathCost() + ", best " + exact.pathCost());
         assertTrue(exact.pathCost() <= quick.pathCost(), "the exact route is never the longer one");
     }

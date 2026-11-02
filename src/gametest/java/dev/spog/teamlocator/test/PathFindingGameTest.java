@@ -19,9 +19,10 @@ import java.util.UUID;
  *
  * <p>Builds a wall the player cannot get past with a one-block hole in it, puts a teammate on the far
  * side, and checks the route that is kept ready for them goes through the hole with a pearl. Then
- * opens a doorway beside the hole and checks the route switches to walking through it. The unit tests
- * cover the search itself on made-up worlds; this covers reading real blocks, the tick that keeps
- * routes ready, and drawing them -- the screenshots are what to look at for that.
+ * opens a doorway beside the hole and checks the route switches to walking through it. Then real
+ * carpets and stairs, which are to be walked over and not pearled, and throws up a tall cliff and across
+ * a long gap. The unit tests cover the search itself on made-up worlds; this covers reading real blocks,
+ * the tick that keeps routes ready, and drawing them -- the screenshots are what to look at for that.
  */
 public class PathFindingGameTest implements FabricClientGameTest {
     private static final UUID NOTCH = UUID.fromString("069a79f4-44e9-4726-a5be-fca90e38aaf5");
@@ -98,6 +99,86 @@ public class PathFindingGameTest implements FabricClientGameTest {
             check(climbed != null && climbed.stream().anyMatch(p -> p.pearl() && p.y() >= y + 5.9),
                     "the route pearls up onto the wall, got " + climbed);
             context.takeScreenshot("path-climb");
+
+            // A cliff nearly as high as a pearl goes, and just as far to walk round.
+            cz = z + 120;
+            world.getServer().runCommand("fill " + (x + 5) + " " + y + " " + (cz - 20) + " "
+                    + (x + 8) + " " + (y + 25) + " " + (cz + 20) + " minecraft:stone");
+            world.getServer().runCommand("tp @a " + x + " " + y + " " + cz + " -90 -35");
+            report(context, x + 7, y + 26, cz);
+            List<PathFinder.Point> tall = context.computeOnClient(client -> PathTracker.route(NOTCH));
+            check(tall != null && tall.stream().anyMatch(p -> p.pearl() && p.y() >= y + 25.9),
+                    "the route pearls up onto the tall cliff, got " + tall);
+            context.takeScreenshot("path-climb-tall");
+
+            // Two islands in the air, too far apart to do anything but throw from one to the other.
+            cz = z + 180;
+            world.getServer().runCommand("fill " + (x - 6) + " " + (y + 10) + " " + (cz - 6) + " "
+                    + (x + 2) + " " + (y + 10) + " " + (cz + 6) + " minecraft:stone");
+            world.getServer().runCommand("fill " + (x + 28) + " " + (y + 10) + " " + (cz - 6) + " "
+                    + (x + 36) + " " + (y + 10) + " " + (cz + 6) + " minecraft:stone");
+            world.getServer().runCommand("tp @a " + x + " " + (y + 11) + " " + cz + " -90 0");
+            report(context, x + 32, y + 11, cz);
+            List<PathFinder.Point> thrown = context.computeOnClient(client -> PathTracker.route(NOTCH));
+            check(thrown != null && thrown.stream().anyMatch(p -> p.pearl() && p.x() >= x + 28 && p.y() >= y + 10.9),
+                    "the route throws a pearl across the gap, got " + thrown);
+            context.takeScreenshot("path-long-throw");
+
+            // A carpeted doorway across a floor of moss carpet: real carpets to walk over, not gaps.
+            cz = z + 240;
+            world.getServer().runCommand("fill " + (x + 5) + " " + y + " " + (cz - 20) + " "
+                    + (x + 5) + " " + (y + 3) + " " + (cz + 20) + " minecraft:stone");
+            world.getServer().runCommand("fill " + (x + 1) + " " + y + " " + (cz - 3) + " "
+                    + (x + 4) + " " + y + " " + (cz + 3) + " minecraft:moss_carpet");
+            world.getServer().runCommand("fill " + (x + 6) + " " + y + " " + (cz - 3) + " "
+                    + (x + 9) + " " + y + " " + (cz + 3) + " minecraft:moss_carpet");
+            world.getServer().runCommand("setblock " + (x + 5) + " " + y + " " + cz + " minecraft:white_carpet");
+            world.getServer().runCommand("setblock " + (x + 5) + " " + (y + 1) + " " + cz + " minecraft:air");
+            world.getServer().runCommand("tp @a " + x + " " + y + " " + cz + " -90 25");
+            report(context, x + 10, y, cz);
+            List<PathFinder.Point> carpeted = context.computeOnClient(client -> PathTracker.route(NOTCH));
+            check(carpeted != null && carpeted.stream().noneMatch(PathFinder.Point::pearl),
+                    "the route walks over the carpets, got " + carpeted);
+            context.takeScreenshot("path-carpet");
+
+            // A staircase up to a platform, under a roof, with no other way up nearby.
+            cz = z + 300;
+            for (int i = 0; i <= 5; i++) {
+                if (i > 0) {
+                    world.getServer().runCommand("fill " + (x + 3 + i) + " " + y + " " + (cz - 20) + " "
+                            + (x + 3 + i) + " " + (y + i - 1) + " " + (cz + 20) + " minecraft:stone");
+                }
+                world.getServer().runCommand("fill " + (x + 3 + i) + " " + (y + i) + " " + (cz - 20) + " "
+                        + (x + 3 + i) + " " + (y + i) + " " + (cz + 20) + " minecraft:oak_stairs[facing=east]");
+                world.getServer().runCommand("fill " + (x + 3 + i) + " " + (y + i + 4) + " " + (cz - 20) + " "
+                        + (x + 3 + i) + " " + (y + i + 4) + " " + (cz + 20) + " minecraft:stone");
+            }
+            world.getServer().runCommand("fill " + (x + 9) + " " + y + " " + (cz - 20) + " "
+                    + (x + 14) + " " + (y + 5) + " " + (cz + 20) + " minecraft:stone");
+            world.getServer().runCommand("tp @a " + x + " " + y + " " + cz + " -90 -10");
+            report(context, x + 12, y + 6, cz);
+            List<PathFinder.Point> stairs = context.computeOnClient(client -> PathTracker.route(NOTCH));
+            check(stairs != null && stairs.stream().noneMatch(PathFinder.Point::pearl),
+                    "the route walks up the stairs, got " + stairs);
+            context.takeScreenshot("path-stairs");
+
+            // The teammate walking about keeps the route they are on the end of, rather than starting
+            // over: it stays one route all the way, as cheap as a straight walk.
+            cz = z + 360;
+            world.getServer().runCommand("tp @a " + x + " " + y + " " + cz + " -90 25");
+            report(context, x + 30, y, cz);
+            for (int i = 1; i <= 6; i++) {
+                report(context, x + 30, y, cz + i * 2);
+            }
+            List<PathFinder.Point> followed = context.computeOnClient(client -> PathTracker.route(NOTCH));
+            double length = 0;
+            for (int i = 1; i < followed.size(); i++) {
+                length += Math.hypot(followed.get(i).x() - followed.get(i - 1).x(),
+                        followed.get(i).z() - followed.get(i - 1).z());
+            }
+            check(length <= Math.hypot(30, 12) * 1.15,
+                    "the route to a teammate on the move stays short, " + length + " blocks: " + followed);
+
             world.getServer().runCommand("tp @a " + x + " " + y + " " + z + " -90 25");
             report(context, x + 10, y, z);
 

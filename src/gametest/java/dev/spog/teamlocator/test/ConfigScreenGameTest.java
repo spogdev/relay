@@ -5,8 +5,17 @@ import dev.spog.teamlocator.client.config.TrustEntry;
 import dev.spog.teamlocator.client.gui.TeamLocatorConfigScreen;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
+import com.mojang.blaze3d.platform.InputConstants;
+import dev.spog.spore.ui.widget.SporeButton;
+import dev.spog.teamlocator.client.RelayLang;
+import net.minecraft.client.InputType;
 import net.minecraft.client.gui.screens.TitleScreen;
 
+import javax.imageio.ImageIO;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.Locale;
 import java.util.UUID;
 
@@ -66,6 +75,32 @@ public class ConfigScreenGameTest implements FabricClientGameTest {
             context.takeScreenshot("relay-" + tab.name().toLowerCase(Locale.ROOT));
         }
 
+        // Clicking a button focuses it, which must not leave it lit once the pointer has gone. Done
+        // with real input, at GUI scale 1, so the cursor and the screenshot share the screen's pixels.
+        SporeButton reset = context.computeOnClient(client -> screen.children().stream()
+                .filter(SporeButton.class::isInstance).map(SporeButton.class::cast)
+                .filter(b -> b.getMessage().getString().equals(RelayLang.text("relay.config.reset").getString()))
+                .findFirst().orElseThrow());
+        context.getInput().setCursorPos(0, 0);
+        context.waitTicks(5);
+        int[] idle = pixels(context.takeScreenshot("relay-reset-idle"), reset);
+        context.getInput().setCursorPos(reset.getX() + 5, reset.getY() + 5);
+        context.waitTicks(5);
+        int[] hovered = pixels(context.takeScreenshot("relay-reset-hovered"), reset);
+        check(!Arrays.equals(idle, hovered), "the pointer lights a button");
+        context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
+        context.waitTicks(5);
+        context.getInput().pressKey(InputConstants.KEY_ESCAPE);
+        context.getInput().setCursorPos(0, 0);
+        context.waitTicks(5);
+        int[] clicked = pixels(context.takeScreenshot("relay-reset-clicked"), reset);
+        check(context.computeOnClient(client -> reset.isFocused()), "the click focused the button");
+        check(Arrays.equals(idle, clicked), "a clicked button is not left lit");
+        context.runOnClient(client -> client.setLastInputType(InputType.KEYBOARD_TAB));
+        context.waitTicks(5);
+        int[] tabbed = pixels(context.takeScreenshot("relay-reset-tabbed"), reset);
+        check(!Arrays.equals(idle, tabbed), "keyboard focus still lights a button");
+
         // Reset to Default asks first, then puts every setting back and keeps the trust list.
         context.runOnClient(client -> screen.askToResetForTest());
         context.waitTicks(5);
@@ -87,6 +122,16 @@ public class ConfigScreenGameTest implements FabricClientGameTest {
         // A muted player is hidden everywhere, so leaving Notch muted would hide him from the tests
         // that follow.
         context.runOnClient(client -> TeamLocatorClient.CONFIG.global.trusted.clear());
+    }
+
+    /** The pixels a button covers in a screenshot taken at GUI scale 1. */
+    private static int[] pixels(Path screenshot, SporeButton button) {
+        try {
+            return ImageIO.read(screenshot.toFile()).getRGB(button.getX(), button.getY(),
+                    button.getWidth(), button.getHeight(), null, 0, button.getWidth());
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
     }
 
     private static void check(boolean ok, String what) {

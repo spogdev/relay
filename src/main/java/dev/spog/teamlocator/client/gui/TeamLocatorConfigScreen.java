@@ -617,8 +617,11 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
                         modeLabel(TeamConfig.Mode.SERVER).getString())));
         activeMode.setEnabled(serverAvailable,
                 serverAvailable ? null : RelayLang.text("relay.config.no_server"));
-        body.dropdown(RelayLang.text("relay.config.active_list"), activeMode, config.activeMode,
-                null);
+        // Drawn here, not by the dropdown, which mutes its label while disabled: outside a server only
+        // the control is unavailable, and the label should still match the Add Player row below it.
+        body.graphics().text(body.font(), RelayLang.text("relay.config.active_list"),
+                body.x(), body.y(), SporeTheme.LABEL_COLOR);
+        body.dropdown(Component.empty(), activeMode, config.activeMode, null);
 
         drawAddPlayerRow(body);
 
@@ -724,7 +727,7 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
     /** The name field and the Add button beside it. */
     private void drawAddPlayerRow(Body body) {
         body.graphics().text(body.font(), RelayLang.text("relay.config.add_player"),
-                body.x(), body.y(), SporeTheme.LABEL_COLOR, false);
+                body.x(), body.y(), SporeTheme.LABEL_COLOR);
 
         int boxX = body.controlX();
         int top = body.y() - 4;

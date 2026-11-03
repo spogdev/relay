@@ -95,6 +95,53 @@ class PathFinderTest {
         assertEquals(1.0, path.get(0).y(), 1e-9, "standing on top of the floor");
     }
 
+    private static PathFinder runToEdge(Grid grid, int sx, int sz, int gx, int gz, double range) {
+        PathFinder search = new PathFinder(grid, sx, 1, sz, gx, 1, gz, sx, sz, range, 50_000, 1.0, true);
+        while (search.step(1000) == PathFinder.State.RUNNING) {
+            // keep going
+        }
+        return search;
+    }
+
+    @Test
+    void stopsAtTheRangeOnTheWayToAFarGoal() {
+        PathFinder search = runToEdge(new Grid(), 0, 0, 500, 0, 12);
+        assertEquals(PathFinder.State.FOUND, search.state());
+        PathFinder.Point end = search.path().get(search.path().size() - 1);
+        assertEquals(12.5, end.x(), 1e-9, "as far as the range, heading straight at the goal");
+        assertEquals(0.5, end.z(), 1e-9);
+    }
+
+    @Test
+    void stopsWhereTheLoadedWorldRunsOut() {
+        PathFinder search = runToEdge(new Grid(), 0, 0, 500, 0, 1000);
+        assertEquals(PathFinder.State.FOUND, search.state());
+        PathFinder.Point end = search.path().get(search.path().size() - 1);
+        assertEquals(SIZE + 0.5, end.x(), 1e-9, "at the last loaded block towards the goal");
+    }
+
+    @Test
+    void goesRoundToReachTheEdgeWhereTheStraightWayIsBlocked() {
+        // A wall too tall to pearl up, right across but for a doorway off to one side.
+        Grid grid = new Grid().wall(5, 40);
+        grid.set(5, 1, 12, Cell.AIR).set(5, 2, 12, Cell.AIR);
+        PathFinder search = runToEdge(grid, 0, 0, 500, 0, 1000);
+        assertEquals(PathFinder.State.FOUND, search.state());
+        PathFinder.Point end = search.path().get(search.path().size() - 1);
+        assertTrue(end.x() > 5, () -> "gets past the wall, got " + end);
+    }
+
+    @Test
+    void failsWithNoWayToTheEdge() {
+        Grid grid = new Grid();
+        for (int i = -3; i <= 3; i++) {
+            for (int y = 1; y <= 40; y++) {
+                grid.set(i, y, -3, Cell.SOLID).set(i, y, 3, Cell.SOLID).set(-3, y, i, Cell.SOLID).set(3, y, i, Cell.SOLID);
+            }
+        }
+        assertEquals(PathFinder.State.FAILED, runToEdge(grid, 0, 0, 500, 0, 1000).state());
+    }
+
     @Test
     void pearlsThroughAOneBlockHole() {
         // A wall the player cannot get past, with a hole only a block high at their feet.

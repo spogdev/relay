@@ -250,9 +250,9 @@ public class TeamConfig {
     public boolean toastUpdateAvailable = true;
 
     /**
-     * When routes to teammates in render distance are drawn; see {@link PathFindingMode}. Keybind
-     * Only by default: routes are kept ready either way, and a line across the screen is something
-     * to ask for rather than something that appears.
+     * When routes to teammates are drawn; see {@link PathFindingMode}. Keybind Only by default:
+     * routes are kept ready either way, and a line across the screen is something to ask for rather
+     * than something that appears.
      */
     public PathFindingMode pathFindingMode = PathFindingMode.KEYBIND;
     /** Whether routes may pearl through gaps; see {@link PathPearls}. */

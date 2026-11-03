@@ -23,8 +23,12 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
- * Keeps a route to every teammate in render distance worked out ahead of time, so pressing the Show
- * Paths key draws them at once instead of waiting on a search.
+ * Keeps a route to every teammate worked out ahead of time, so pressing the Show Paths key draws them
+ * at once instead of waiting on a search.
+ *
+ * <p>A teammate past render distance, or in a chunk that is not loaded, has a route as far as the edge
+ * of it, at the place along the edge that leaves the shortest way on to them. Their walking about
+ * changes little from so far off, so it is you getting nearer the end that carries the route on.
  *
  * <p>Runs on the client tick, within a time budget: searches are spread over as many ticks as they
  * need rather than holding up one.
@@ -76,6 +80,8 @@ public final class PathTracker {
     private static final int FAILED_INTERVAL = 20;
     /** Teammates closer than this have no route drawn: they are right there. */
     private static final double MIN_DISTANCE = 3.0;
+    /** How far you walk, in blocks, before a route to the edge of render distance is carried on. */
+    private static final double EDGE_STEP = 16.0;
 
     /** What a running search is for. */
     private enum Kind {
@@ -125,6 +131,13 @@ public final class PathTracker {
         int goalX;
         int goalY;
         int goalZ;
+        /** Whether the teammate is out of range, so the route stops at the edge of it. */
+        boolean far;
+        /** Where you were when a whole-route search started, and when the route last reached the edge. */
+        int searchFromX;
+        int searchFromZ;
+        int aimX;
+        int aimZ;
     }
 
     private static final Map<UUID, Route> routes = new HashMap<>();
@@ -245,6 +258,27 @@ public final class PathTracker {
         return true;
     }
 
+    /** Whether you have come far enough towards the end of a route to the edge to carry it on. */
+    private static boolean edgeCameNearer(Route r, double x, double z, double reach) {
+        PathFinder.Point end = r.points.get(r.points.size() - 1);
+        return Math.hypot(x - r.aimX, z - r.aimZ) >= EDGE_STEP && Math.hypot(end.x() - x, end.z() - z) < reach;
+    }
+
+    /** Starts a search for the way from the last stretch of the route showing to the edge as it is now. */
+    private static void startEdgeExtend(Route r, int sx, int sz, double reach, boolean pearls) {
+        List<PathFinder.Point> points = r.points;
+        int at = Math.max(points.size() - 1 - REJOIN_AHEAD, 0);
+        PathFinder.Point from = points.get(at);
+        r.patch = new PathFinder(terrain, MathHelper.floor(from.x()), MathHelper.floor(from.y() + 0.01),
+                MathHelper.floor(from.z()), r.goalX, r.goalY, r.goalZ, sx, sz, reach, REJOIN_NODES, QUICK_WEIGHT, pearls);
+        r.patchKind = Kind.EXTEND;
+        r.patchVersion = r.version;
+        r.patchLeft = points.size() - 1 - at;
+        r.patchTo = r.shownTo;
+        r.aimX = sx;
+        r.aimZ = sz;
+    }
+
     /** Of some of a route's points, the one nearest a place and within reach; -1 if there is none. */
     private static int nearest(List<PathFinder.Point> points, int from, int to, double x, double z) {
         int nearest = -1;
@@ -262,21 +296,32 @@ public final class PathTracker {
         return nearest;
     }
 
-    private static void startSearch(Route r, Kind kind, int sx, int sy, int sz, boolean pearls) {
-        r.search = new PathFinder(terrain, sx, sy, sz, r.goalX, r.goalY, r.goalZ, MAX_NODES,
-                kind == Kind.QUICK ? QUICK_WEIGHT : 1.0, pearls);
+    private static void startSearch(Route r, Kind kind, int sx, int sy, int sz, double reach, boolean pearls) {
+        double weight = kind == Kind.QUICK ? QUICK_WEIGHT : 1.0;
+        r.search = r.far
+                ? new PathFinder(terrain, sx, sy, sz, r.goalX, r.goalY, r.goalZ, sx, sz, reach, MAX_NODES, weight, pearls)
+                : new PathFinder(terrain, sx, sy, sz, r.goalX, r.goalY, r.goalZ, MAX_NODES, weight, pearls);
         r.kind = kind;
         r.searchX = r.goalX;
         r.searchY = r.goalY;
         r.searchZ = r.goalZ;
+        r.searchFromX = sx;
+        r.searchFromZ = sz;
         r.searchPearls = pearls;
     }
 
-    /** What following a route costs. */
-    private static double cost(List<PathFinder.Point> points) {
+    /**
+     * What following a route costs. One stopping at the edge of range counts the least it could cost
+     * to go on from there too, or the one that got least far would always look the cheapest.
+     */
+    private static double cost(Route r, List<PathFinder.Point> points) {
         double cost = 0;
         for (int i = 1; i < points.size(); i++) {
             cost += points.get(i).cost();
+        }
+        if (r.far) {
+            PathFinder.Point end = points.get(points.size() - 1);
+            cost += PathFinder.distance(r.goalX - MathHelper.floor(end.x()), r.goalZ - MathHelper.floor(end.z()), r.goalY - end.y());
         }
         return cost;
     }
@@ -288,6 +333,8 @@ public final class PathTracker {
         r.shownTo = PathFinder.key(r.searchX, r.searchY, r.searchZ);
         r.shownPearls = r.searchPearls;
         r.lost = false;
+        r.aimX = r.searchFromX;
+        r.aimZ = r.searchFromZ;
     }
 
     /** Takes the result of a finished search for a whole route. */
@@ -312,10 +359,11 @@ public final class PathTracker {
                 PathFinder.Point end = path.get(path.size() - 1);
                 // It runs between where everyone was when it started: allow for how far they have
                 // come since, and for the route showing, which runs between where they are now.
+                // Both ways of counting a route to the edge go on to where the teammate is now.
                 double since = Math.hypot(start.x() - x, start.z() - z)
-                        + Math.hypot(end.x() - r.goalX - 0.5, end.z() - r.goalZ - 0.5);
-                double cost = r.search.pathCost();
-                double showing = r.points == null ? Double.POSITIVE_INFINITY : cost(r.points);
+                        + (r.far ? 0 : Math.hypot(end.x() - r.goalX - 0.5, end.z() - r.goalZ - 0.5));
+                double cost = cost(r, path);
+                double showing = r.points == null ? Double.POSITIVE_INFINITY : cost(r, r.points);
                 if (cost + since < showing - WORTH_SWITCHING || cost - since > showing + WORTH_SWITCHING) {
                     show(r, path);
                 }
@@ -395,12 +443,18 @@ public final class PathTracker {
             double dx = at[0] - player.getX();
             double dz = at[2] - player.getZ();
             double dy = at[1] - player.getY();
-            if (dx * dx + dz * dz > reach * reach
-                    || !level.isChunkLoaded(MathHelper.floor(at[0]) >> 4, MathHelper.floor(at[2]) >> 4)) {
-                continue;
-            }
             wanted.add(pos.id());
             Route r = routes.computeIfAbsent(pos.id(), id -> new Route());
+            boolean far = dx * dx + dz * dz > reach * reach
+                    || !level.isChunkLoaded(MathHelper.floor(at[0]) >> 4, MathHelper.floor(at[2]) >> 4);
+            if (far != r.far) {
+                // The route showing is mended from here on as the new kind; searches under way are
+                // looking for the old one.
+                r.far = far;
+                r.search = null;
+                r.patch = null;
+                r.best = false;
+            }
             if (r.sinceSearch < Integer.MAX_VALUE) {
                 r.sinceSearch++;
             }
@@ -423,13 +477,13 @@ public final class PathTracker {
 
             // A search for a whole route is left to finish, whoever moves, unless pearls changed under
             // it or the teammate has gone too far from where it was aimed for it to be any use.
-            if (r.search != null && (r.searchPearls != pearls || (r.kind == Kind.BEST
+            if (r.search != null && (r.searchPearls != pearls || (r.kind == Kind.BEST && !far
                     && Math.max(Math.abs(r.goalX - r.searchX), Math.abs(r.goalZ - r.searchZ)) > REJOIN_RANGE))) {
                 r.search = null;
             }
             // A patch is only good while the route and the need for it are the same.
             if (r.patch != null && (r.version != r.patchVersion
-                    || (r.patchKind == Kind.REJOIN ? onRoute : to != r.patchTo))) {
+                    || (r.patchKind == Kind.REJOIN ? onRoute : !far && to != r.patchTo))) {
                 r.patch = null;
             }
 
@@ -439,18 +493,25 @@ public final class PathTracker {
             if (r.points == null || pearlsChanged || r.lost) {
                 int wait = pearlsChanged ? 0 : r.failed ? FAILED_INTERVAL : MOVED_INTERVAL;
                 if ((r.search == null || r.kind != Kind.QUICK) && r.sinceSearch >= wait) {
-                    startSearch(r, Kind.QUICK, sx, sy, sz, pearls);
+                    startSearch(r, Kind.QUICK, sx, sy, sz, reach, pearls);
                     r.sinceSearch = 0;
                 }
                 continue;
             }
-            if (r.patch == null && r.sinceSearch >= MOVED_INTERVAL && (!onRoute || to != r.shownTo)) {
-                r.lost = !(onRoute ? startExtend(r, to, pearls)
-                        : startRejoin(r, sx, sy, sz, player.getX(), player.getZ(), pearls));
-                r.sinceSearch = 0;
+            if (r.patch == null && r.sinceSearch >= MOVED_INTERVAL) {
+                if (!onRoute) {
+                    r.lost = !startRejoin(r, sx, sy, sz, player.getX(), player.getZ(), pearls);
+                    r.sinceSearch = 0;
+                } else if (far && edgeCameNearer(r, player.getX(), player.getZ(), reach)) {
+                    startEdgeExtend(r, sx, sz, reach, pearls);
+                    r.sinceSearch = 0;
+                } else if (!far && to != r.shownTo) {
+                    r.lost = !startExtend(r, to, pearls);
+                    r.sinceSearch = 0;
+                }
             }
             if (r.search == null && (!r.best || r.sinceBest >= REFRESH_INTERVAL)) {
-                startSearch(r, Kind.BEST, sx, sy, sz, pearls);
+                startSearch(r, Kind.BEST, sx, sy, sz, reach, pearls);
             }
         }
         routes.keySet().retainAll(wanted);

@@ -179,6 +179,30 @@ public class PathFindingGameTest implements FabricClientGameTest {
             check(length <= Math.hypot(30, 12) * 1.15,
                     "the route to a teammate on the move stays short, " + length + " blocks: " + followed);
 
+            // A teammate far past render distance: the route goes as far as the edge, towards them.
+            double reach = context.computeOnClient(client -> client.options.getEffectiveRenderDistance() * 16.0);
+            int rz = cz;
+            world.getServer().runCommand("tp @a " + x + " " + y + " " + rz + " -90 10");
+            context.waitTicks(40);
+            report(context, x + 5000, y, rz);
+            List<PathFinder.Point> edge = context.computeOnClient(client -> PathTracker.route(NOTCH));
+            check(edge != null, "a route towards a teammate past render distance");
+            PathFinder.Point edgeEnd = edge.get(edge.size() - 1);
+            check(edgeEnd.x() > x + reach / 2 && edgeEnd.x() <= x + reach + 2 && Math.abs(edgeEnd.z() - rz) < reach / 4,
+                    "the route ends at the edge of render distance, heading for them, got " + edgeEnd);
+            context.takeScreenshot("path-edge");
+
+            // Walking on along it carries it on, to the edge as it is from there.
+            int onX = Mth.floor(edge.get(Math.min(32, edge.size() - 1)).x());
+            int onY = Mth.floor(edge.get(Math.min(32, edge.size() - 1)).y() + 0.01);
+            int onZ = Mth.floor(edge.get(Math.min(32, edge.size() - 1)).z());
+            world.getServer().runCommand("tp @a " + onX + " " + onY + " " + onZ + " -90 10");
+            context.waitTicks(40);
+            report(context, x + 5000, y, rz);
+            List<PathFinder.Point> on = context.computeOnClient(client -> PathTracker.route(NOTCH));
+            check(on != null && on.get(on.size() - 1).x() > edgeEnd.x(),
+                    "the route carries on as you walk it, from " + edgeEnd + " got " + on);
+
             world.getServer().runCommand("tp @a " + x + " " + y + " " + z + " -90 25");
             report(context, x + 10, y, z);
 

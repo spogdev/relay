@@ -48,6 +48,11 @@ import java.util.PriorityQueue;
  * finds the best route. The search can be weighted: a weight above 1 trusts the estimate more than the
  * cost so far, which finds a route after looking at a fraction of the positions, and that route never
  * costs more than the weight times the best.
+ *
+ * <p><b>Out of range.</b> A goal too far off to see is still headed for, and the route ends where it
+ * reaches the edge: a set distance from a place, or the last of the loaded world. Of all the places
+ * along that edge it picks the one with the least to pay, the way there and a straight line on from
+ * it to the goal together, so it never aims for a spot it cannot get to.
  */
 public final class PathFinder {
     public enum State { RUNNING, FOUND, FAILED }
@@ -167,6 +172,10 @@ public final class PathFinder {
     private final int gy;
     private final int gz;
     private final double goalFloor;
+    /** Where the edge the route stops at is measured from, and how far off it is; see below. */
+    private final int edgeX;
+    private final int edgeZ;
+    private final double edgeRange;
 
     private State state = State.RUNNING;
     private List<Point> path = List.of();
@@ -249,12 +258,25 @@ public final class PathFinder {
      */
     public PathFinder(Terrain terrain, int sx, int sy, int sz, int gx, int gy, int gz, int maxNodes,
                       double weight, boolean pearls) {
+        this(terrain, sx, sy, sz, gx, gy, gz, 0, 0, Double.POSITIVE_INFINITY, maxNodes, weight, pearls);
+    }
+
+    /**
+     * Prepares a search for the way towards a goal that need not be loaded, which ends at the first
+     * position {@code edgeRange} across from {@code edgeX, edgeZ}, or beside what is not loaded.
+     */
+    public PathFinder(Terrain terrain, int sx, int sy, int sz, int gx, int gy, int gz, int edgeX, int edgeZ,
+                      double edgeRange, int maxNodes, double weight, boolean pearls) {
         this.terrain = terrain;
         this.maxNodes = maxNodes;
         this.weight = weight;
         this.usePearls = pearls;
+        this.edgeX = edgeX;
+        this.edgeZ = edgeZ;
+        this.edgeRange = edgeRange;
+        boolean toEdge = edgeRange != Double.POSITIVE_INFINITY;
         int[] start = nearestNode(sx, sy, sz);
-        int[] goal = nearestNode(gx, gy, gz);
+        int[] goal = toEdge ? new int[] {gx, gy, gz} : nearestNode(gx, gy, gz);
         if (start == null || goal == null) {
             this.gx = gx;
             this.gy = gy;
@@ -266,7 +288,7 @@ public final class PathFinder {
         this.gx = goal[0];
         this.gy = goal[1];
         this.gz = goal[2];
-        goalFloor = floor(goal[0], goal[1], goal[2]);
+        goalFloor = toEdge ? gy : floor(goal[0], goal[1], goal[2]);
         Node first = node(start[0], start[1], start[2], floor(start[0], start[1], start[2]));
         first.cost = 0;
         double left = heuristic(first);
@@ -315,7 +337,7 @@ public final class PathFinder {
                 continue;
             }
             n.closed = true;
-            if (Math.abs(n.x - gx) <= 1 && Math.abs(n.y - gy) <= 1 && Math.abs(n.z - gz) <= 1) {
+            if ((Math.abs(n.x - gx) <= 1 && Math.abs(n.y - gy) <= 1 && Math.abs(n.z - gz) <= 1) || atEdge(n)) {
                 path = trace(n);
                 pathCost = n.cost;
                 state = State.FOUND;
@@ -327,6 +349,18 @@ public final class PathFinder {
             }
         }
         return state;
+    }
+
+    /** Whether a search for the way towards a far goal has got as far as it can see. */
+    private boolean atEdge(Node n) {
+        if (edgeRange == Double.POSITIVE_INFINITY) {
+            return false;
+        }
+        double dx = n.x - edgeX;
+        double dz = n.z - edgeZ;
+        return dx * dx + dz * dz >= edgeRange * edgeRange
+                || !terrain.loaded(n.x + 1, n.z) || !terrain.loaded(n.x - 1, n.z)
+                || !terrain.loaded(n.x, n.z + 1) || !terrain.loaded(n.x, n.z - 1);
     }
 
     private void expand(Node n) {
@@ -783,7 +817,7 @@ public final class PathFinder {
      * drop is cheap and a pearl can fall any distance: charging for it is what would make the search
      * chase height and overlook a shorter way.
      */
-    private static double distance(int dx, int dz, double up) {
+    static double distance(int dx, int dz, double up) {
         int a = Math.abs(dx);
         int b = Math.abs(dz);
         return Math.max(Math.max(a, b) + (DIAGONAL - 1) * Math.min(a, b), up);

@@ -80,6 +80,11 @@ public final class RelayClient {
      */
     private static final long RATE_LIMIT_BACKOFF_MS = 20_000L;
     /**
+     * How long a drop has to last before the user is told. Long enough to cover a retry held back by
+     * {@link #RATE_LIMIT_BACKOFF_MS}, so a blip never shows "lost" and then "restored" straight after.
+     */
+    private static final long LOST_TOAST_GRACE_MS = 20_000L;
+    /**
      * The auth-fail reason a relay sends to a blacklisted player. Mirrors
      * {@code Messages.REASON_BANNED}; matched as a code so the relay's wording can change freely.
      */
@@ -148,9 +153,12 @@ public final class RelayClient {
      * True once we have told the user the connection dropped. Gates the connection toasts to real
      * state changes: reconnect attempts run every 15s while a relay is down, and toasting each
      * failure — or each success after a merely momentary blip — would be noise. Set when a
-     * previously-authenticated connection is lost, cleared when auth succeeds again.
+     * previously-authenticated connection has stayed lost for {@link #LOST_TOAST_GRACE_MS}, cleared
+     * when auth succeeds again.
      */
     private volatile boolean notifiedDisconnect;
+    /** The "lost" toast waiting out its grace period, or null; guarded by {@code this}. */
+    private ScheduledFuture<?> lostToast;
     /** Whether the "you are banned" toast has been shown for the current run of ban rejections. */
     private volatile boolean notifiedBanned;
     /** Serializes sendText calls; the JDK WebSocket rejects overlapping sends. */
@@ -243,6 +251,7 @@ public final class RelayClient {
         attempt.incrementAndGet();
         // A deliberate teardown is not an outage: clear the edge so the next connect does not
         // report itself as a recovery from a drop the user never saw.
+        cancelLostToast();
         notifiedDisconnect = false;
         WebSocket ws = socket;
         socket = null;
@@ -324,8 +333,7 @@ public final class RelayClient {
         // relay stays down funnels through here too. A never-authenticated connection (relay down
         // when we joined) stays silent — the user never had the feature to lose.
         if (wasAuthenticated && !notifiedDisconnect) {
-            notifiedDisconnect = true;
-            RelayToasts.connectionLost();
+            armLostToast();
         }
         long delay = backoffMs;
         // Escalate for next time, but never clamp BELOW the shared-limiter window while we are inside
@@ -338,6 +346,28 @@ public final class RelayClient {
         long cap = shouldYieldJoinServer() ? RATE_LIMIT_BACKOFF_MS : MAX_BACKOFF_MS;
         backoffMs = Math.min(Math.max(backoffMs * 2, delay), cap);
         executor.schedule(this::open, delay, TimeUnit.MILLISECONDS);
+    }
+
+    private synchronized void armLostToast() {
+        if (lostToast == null) {
+            lostToast = executor.schedule(this::lostToastDue, LOST_TOAST_GRACE_MS, TimeUnit.MILLISECONDS);
+        }
+    }
+
+    private synchronized void lostToastDue() {
+        // Null means it was cancelled just as it came due: the connection is back, or was let go.
+        if (lostToast != null) {
+            lostToast = null;
+            notifiedDisconnect = true;
+            RelayToasts.connectionLost();
+        }
+    }
+
+    private synchronized void cancelLostToast() {
+        if (lostToast != null) {
+            lostToast.cancel(false);
+            lostToast = null;
+        }
     }
 
     // ---- outbound ----
@@ -883,6 +913,10 @@ public final class RelayClient {
         // imply the relay is merely down. Older relays never send this code, so nothing changes for
         // them. We still retry on the same floor — a lifted ban then reconnects on its own.
         if (BANNED_REASON.equals(reason)) {
+            // A live session kicked by a new ban is no outage either: without this it would count as
+            // a lost connection below, and that toast would replace this one with the wrong reason.
+            authenticated = false;
+            cancelLostToast();
             if (!notifiedBanned) {
                 notifiedBanned = true;
                 RelayToasts.banned();
@@ -911,7 +945,9 @@ public final class RelayClient {
         backoffMs = rateLimitedRecently() ? RATE_LIMIT_BACKOFF_MS : 1_000L;
         TeamLocatorConstants.LOGGER.info("Relay authenticated");
         // Balance the "lost" toast, so the user knows teammates are live again. Silent on a first
-        // connect, which announced nothing to begin with.
+        // connect, or back within the grace period, neither of which announced anything.
+        cancelLostToast();
+        notifiedBanned = false; // let in, so a later ban is a new one to tell them about
         if (notifiedDisconnect) {
             notifiedDisconnect = false;
             RelayToasts.connectionRestored();

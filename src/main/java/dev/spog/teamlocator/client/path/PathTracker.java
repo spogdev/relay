@@ -42,7 +42,10 @@ import java.util.UUID;
  *
  * <p>The first route to a teammate comes from a search weighted to finish soon, which is never more
  * than {@link #QUICK_WEIGHT} times the cost of the best; that search only runs again when there is
- * nothing worth keeping, like after a teleport.
+ * nothing worth keeping, like after a teleport. Where that looks at too much, as open water and big
+ * caves make it, it goes through {@link #QUICK_STAGES}, each surer of the way and less fussy about
+ * the route, and the best route replaces what they find if it can. A fall that may kill is the last
+ * of these, only for when no other way down was found.
  */
 @Environment(EnvType.CLIENT)
 public final class PathTracker {
@@ -64,6 +67,17 @@ public final class PathTracker {
     private static final int MAX_NODES = 60_000;
     /** How far the first, quick search trusts the distance to the teammate; see PathFinder. */
     private static final double QUICK_WEIGHT = 1.25;
+    /** One try at a first route: how far it trusts the distance, how much it looks at, how far it falls. */
+    private record Stage(double weight, int nodes, int maxFall) {
+    }
+
+    /** The tries at a first route, in order; each comes in when the one before looks at too much. */
+    private static final Stage[] QUICK_STAGES = {
+            new Stage(QUICK_WEIGHT, 8_000, PathFinder.MAX_FALL),
+            new Stage(2.5, 20_000, PathFinder.MAX_FALL),
+            new Stage(5.0, MAX_NODES, PathFinder.MAX_FALL),
+            new Stage(5.0, MAX_NODES, PathFinder.MAX_WATER_FALL)};
+    private static final int LAST_STAGE = QUICK_STAGES.length - 1;
     /** How much cheaper a route must be, in blocks' walk, to replace the one being followed. */
     private static final double WORTH_SWITCHING = 1.0;
     /** Minimum gap between searches for one teammate, in ticks, while either end moves. */
@@ -133,9 +147,14 @@ public final class PathTracker {
         int goalZ;
         /** Whether the teammate is out of range, so the route stops at the edge of it. */
         boolean far;
-        /** Where you were when a whole-route search started, and when the route last reached the edge. */
+        /** Which of {@link #QUICK_STAGES} the quick search is on, or found the route showing. */
+        int stage;
+        /** Where you were and how far you could see when a whole-route search started. */
         int searchFromX;
+        int searchFromY;
         int searchFromZ;
+        double searchReach;
+        /** Where you were when the route last reached the edge. */
         int aimX;
         int aimZ;
     }
@@ -297,16 +316,17 @@ public final class PathTracker {
     }
 
     private static void startSearch(Route r, Kind kind, int sx, int sy, int sz, double reach, boolean pearls) {
-        double weight = kind == Kind.QUICK ? QUICK_WEIGHT : 1.0;
-        r.search = r.far
-                ? new PathFinder(terrain, sx, sy, sz, r.goalX, r.goalY, r.goalZ, sx, sz, reach, MAX_NODES, weight, pearls)
-                : new PathFinder(terrain, sx, sy, sz, r.goalX, r.goalY, r.goalZ, MAX_NODES, weight, pearls);
+        Stage stage = kind == Kind.QUICK ? QUICK_STAGES[r.stage] : new Stage(1.0, MAX_NODES, PathFinder.MAX_FALL);
+        r.search = new PathFinder(terrain, sx, sy, sz, r.goalX, r.goalY, r.goalZ, sx, sz,
+                r.far ? reach : Double.POSITIVE_INFINITY, stage.nodes(), stage.weight(), pearls, stage.maxFall());
         r.kind = kind;
         r.searchX = r.goalX;
         r.searchY = r.goalY;
         r.searchZ = r.goalZ;
         r.searchFromX = sx;
+        r.searchFromY = sy;
         r.searchFromZ = sz;
+        r.searchReach = reach;
         r.searchPearls = pearls;
     }
 
@@ -341,6 +361,12 @@ public final class PathTracker {
     private static void finishSearch(Route r, PathFinder.State state, double x, double z) {
         if (r.kind == Kind.QUICK) {
             r.failed = state == PathFinder.State.FAILED;
+            if (r.failed && r.stage < LAST_STAGE) {
+                // Having looked everywhere it could, only a longer fall would change the answer.
+                r.stage = r.search.gaveUp() ? r.stage + 1 : LAST_STAGE;
+                startSearch(r, Kind.QUICK, r.searchFromX, r.searchFromY, r.searchFromZ, r.searchReach, r.searchPearls);
+                return;
+            }
             if (r.failed) {
                 r.points = null;
                 r.version++;
@@ -366,9 +392,11 @@ public final class PathTracker {
                 double showing = r.points == null ? Double.POSITIVE_INFINITY : cost(r, r.points);
                 if (cost + since < showing - WORTH_SWITCHING || cost - since > showing + WORTH_SWITCHING) {
                     show(r, path);
+                    r.stage = 0;
                 }
-            } else if (r.search.visited() <= MAX_NODES) {
-                // Not given up on but searched to the end: there is no way there any more.
+            } else if (!r.search.gaveUp() && r.stage < LAST_STAGE) {
+                // Not given up on but searched to the end: there is no way there any more. Unless the
+                // route showing took a fall this search does not, which is why it is the one showing.
                 r.lost = true;
             }
         }
@@ -493,6 +521,7 @@ public final class PathTracker {
             if (r.points == null || pearlsChanged || r.lost) {
                 int wait = pearlsChanged ? 0 : r.failed ? FAILED_INTERVAL : MOVED_INTERVAL;
                 if ((r.search == null || r.kind != Kind.QUICK) && r.sinceSearch >= wait) {
+                    r.stage = 0;
                     startSearch(r, Kind.QUICK, sx, sy, sz, reach, pearls);
                     r.sinceSearch = 0;
                 }

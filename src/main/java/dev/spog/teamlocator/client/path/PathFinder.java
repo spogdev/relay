@@ -79,10 +79,15 @@ public final class PathFinder {
     static final double JUMP_HEIGHT = 1.25;
     /** The furthest a player falls without taking damage. */
     static final int SAFE_DROP = 3;
-    /** The furthest fall onto solid ground a route takes; much further and it would kill. */
+    /** The furthest fall onto solid ground a route takes as a rule; much further and it would kill. */
     static final int MAX_FALL = 20;
-    /** The furthest fall into water a route takes, which does no damage at any height. */
+    /**
+     * The furthest fall into water a route takes, which does no damage at any height, and onto solid
+     * ground when the search has been told there is no better way down.
+     */
     static final int MAX_WATER_FALL = 64;
+    /** How far under someone in the air the ground is looked for: the height of the world. */
+    private static final int MAX_GROUND_SEARCH = 384;
     /** The deepest wall, in blocks, a pearl is thrown through: about as far as one flies level. */
     static final int PEARL_REACH = 10;
     /**
@@ -160,6 +165,7 @@ public final class PathFinder {
     private final int maxNodes;
     private final double weight;
     private final boolean usePearls;
+    private final int maxFall;
     private int flightsLeft = MAX_FLIGHTS;
     /** Scratch space for {@link #clear}: the extents of the boxes in the way, across X and Z. */
     private double[] spansX = new double[32];
@@ -248,8 +254,9 @@ public final class PathFinder {
 
     /**
      * Prepares a search between two block positions, usually where each player's feet are. Either may
-     * be a little off a standable spot (mid-jump, or in a block with an odd shape): each is moved to
-     * the nearest one in a small area, and the search fails at once if there is none.
+     * be a little off a standable spot (mid-jump, or in a block with an odd shape), or high in the air:
+     * each is moved to the nearest one in a small area, or else the ground under it, and the search
+     * fails at once if there is none.
      *
      * @param maxNodes the most positions to visit before giving up on a route
      * @param weight   how far to trust the distance to the goal: 1 finds the best route, more
@@ -267,10 +274,20 @@ public final class PathFinder {
      */
     public PathFinder(Terrain terrain, int sx, int sy, int sz, int gx, int gy, int gz, int edgeX, int edgeZ,
                       double edgeRange, int maxNodes, double weight, boolean pearls) {
+        this(terrain, sx, sy, sz, gx, gy, gz, edgeX, edgeZ, edgeRange, maxNodes, weight, pearls, MAX_FALL);
+    }
+
+    /**
+     * The same, taking falls onto solid ground of up to {@code maxFall} blocks, which past
+     * {@link #MAX_FALL} may kill: for when there is no other way down.
+     */
+    public PathFinder(Terrain terrain, int sx, int sy, int sz, int gx, int gy, int gz, int edgeX, int edgeZ,
+                      double edgeRange, int maxNodes, double weight, boolean pearls, int maxFall) {
         this.terrain = terrain;
         this.maxNodes = maxNodes;
         this.weight = weight;
         this.usePearls = pearls;
+        this.maxFall = maxFall;
         this.edgeX = edgeX;
         this.edgeZ = edgeZ;
         this.edgeRange = edgeRange;
@@ -312,6 +329,11 @@ public final class PathFinder {
     /** How many positions the search has looked at so far. */
     public int visited() {
         return nodes.size();
+    }
+
+    /** Whether the search stopped at its limit of positions, so a route may still exist. */
+    public boolean gaveUp() {
+        return nodes.size() > maxNodes;
     }
 
     /**
@@ -418,7 +440,7 @@ public final class PathFinder {
                     // A drop: across at the height they stood, then down the next column.
                     double fall = -rise;
                     boolean water = terrain.cell(nx, ty, nz).water();
-                    if ((!water && fall > MAX_FALL + EPS)
+                    if ((!water && fall > maxFall + EPS)
                             || !clear(n.x, n.z, f, f + PLAYER_HEIGHT, axis)
                             || !clear(nx, nz, f, f + PLAYER_HEIGHT, axis)
                             || !clear(nx, nz, tf, f + PLAYER_HEIGHT, ANY)) {
@@ -846,7 +868,10 @@ public final class PathFinder {
         return List.copyOf(out);
     }
 
-    /** The standable position nearest a block, looking a few blocks down first, then around. */
+    /**
+     * The standable position nearest a block, looking a few blocks down first, then around, and last
+     * all the way down to whatever someone in the air would land on.
+     */
     private int[] nearestNode(int x, int y, int z) {
         for (int r = 0; r <= 2; r++) {
             for (int dy = 1; dy >= -4; dy--) {
@@ -860,6 +885,15 @@ public final class PathFinder {
                         }
                     }
                 }
+            }
+        }
+        for (int ty = y - 5; ty >= y - MAX_GROUND_SEARCH; ty--) {
+            if (!Double.isNaN(floor(x, ty, z))) {
+                return new int[] {x, ty, z};
+            }
+            Cell c = terrain.cell(x, ty, z);
+            if (c.hazard() || top(c) > STEP_HEIGHT + EPS) {
+                return null;
             }
         }
         return null;

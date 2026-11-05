@@ -39,6 +39,10 @@ public class PathFindingGameTest implements FabricClientGameTest {
             int y = at[1];
             int z = at[2];
 
+            check(context.computeOnClient(client ->
+                            client.options.getSoundVolumeOption(net.minecraft.sound.SoundCategory.MASTER).getValue()) == 0.0,
+                    "the test window makes no noise");
+
             // Facing the wall from five blocks back, so both routes are in the screenshots.
             world.getServer().runCommand("tp @a " + x + " " + y + " " + z + " -90 25");
             world.getServer().runCommand("fill " + (x + 5) + " " + y + " " + (z - 12) + " "
@@ -202,6 +206,70 @@ public class PathFindingGameTest implements FabricClientGameTest {
             List<PathFinder.Point> on = context.computeOnClient(client -> PathTracker.route(NOTCH));
             check(on != null && on.get(on.size() - 1).x() > edgeEnd.x(),
                     "the route carries on as you walk it, from " + edgeEnd + " got " + on);
+
+            // A teammate high in the air, falling or flying: the route goes to the ground under them.
+            world.getServer().runCommand("clear @a minecraft:ender_pearl");
+            world.getServer().runCommand("tp @a " + x + " " + y + " " + rz + " -90 10");
+            context.waitTicks(20);
+            report(context, x + 30, y + 60, rz);
+            List<PathFinder.Point> toAir = context.computeOnClient(client -> PathTracker.route(NOTCH));
+            check(toAir != null && toAir.get(toAir.size() - 1).y() < y + 2,
+                    "a route to the ground under a teammate in the air, got " + toAir);
+
+            // Deep open water, which is more to look through than one search will: still a route across
+            // it, near and past render distance.
+            int wz = z + 480;
+            world.getServer().runCommand("tp @a " + x + " " + y + " " + wz + " -90 10");
+            context.waitTicks(40);
+            for (int i = 0; i < 9; i++) {
+                world.getServer().runCommand("fill " + (x - 10 + i * 10) + " " + y + " " + (wz - 60) + " "
+                        + (x - 1 + i * 10) + " " + (y + 7) + " " + (wz + 60) + " minecraft:water");
+            }
+            world.getServer().runCommand("tp @a " + x + " " + (y + 7) + " " + wz + " -90 10");
+            context.waitTicks(20);
+            int across = (int) (reach * 0.85);
+            report(context, x + across, y + 7, wz);
+            List<PathFinder.Point> swum = context.computeOnClient(client -> PathTracker.route(NOTCH));
+            check(swum != null && swum.get(swum.size() - 1).x() > x + across - 2
+                            && swum.stream().filter(p -> p.cost() >= 1.9).count() >= 20,
+                    "a route across open water, got " + swum);
+            report(context, x + 5000, y + 7, wz);
+            List<PathFinder.Point> swumFar = context.computeOnClient(client -> PathTracker.route(NOTCH));
+            check(swumFar != null && swumFar.get(swumFar.size() - 1).x() > x + reach / 2,
+                    "a route across open water towards a teammate past render distance, got " + swumFar);
+
+            // A sheer drop too far to survive with no other way down: taken, as nothing else will do.
+            int dz = z + 600;
+            world.getServer().runCommand("tp @a " + x + " " + y + " " + dz + " -90 10");
+            context.waitTicks(40);
+            world.getServer().runCommand("fill " + (x - 15) + " " + y + " " + (dz - 15) + " "
+                    + (x + 15) + " " + (y + 29) + " " + (dz + 15) + " minecraft:stone");
+            world.getServer().runCommand("tp @a " + x + " " + (y + 30) + " " + dz + " -90 10");
+            context.waitTicks(20);
+            report(context, x + 25, y, dz);
+            List<PathFinder.Point> fell = context.computeOnClient(client -> PathTracker.route(NOTCH));
+            check(fell != null && fell.get(0).y() > y + 29 && fell.get(fell.size() - 1).y() < y + 2,
+                    "the route takes a long fall with no other way down, got " + fell);
+            context.takeScreenshot("path-long-fall");
+            // It stays, though the search for a better route finds no way at all without that fall.
+            report(context, x + 25, y, dz);
+            report(context, x + 25, y, dz);
+            check(context.computeOnClient(client -> PathTracker.route(NOTCH)) != null, "the long fall stays the route");
+
+            // A way down beside it, a staircase of ledges: that is taken instead.
+            for (int i = 0; i < 30; i++) {
+                world.getServer().runCommand("fill " + (x + 16 + i) + " " + y + " " + (dz + 16) + " "
+                        + (x + 16 + i) + " " + (y + 29 - i) + " " + (dz + 16) + " minecraft:stone");
+            }
+            for (int i = 0; i < 6; i++) {
+                report(context, x + 25, y, dz);
+            }
+            List<PathFinder.Point> walkedDown = context.computeOnClient(client -> PathTracker.route(NOTCH));
+            boolean bigDrop = false;
+            for (int i = 1; walkedDown != null && i < walkedDown.size(); i++) {
+                bigDrop |= walkedDown.get(i - 1).y() - walkedDown.get(i).y() > 21;
+            }
+            check(walkedDown != null && !bigDrop, "the route walks down rather than fall to its death, got " + walkedDown);
 
             world.getServer().runCommand("tp @a " + x + " " + y + " " + z + " -90 25");
             report(context, x + 10, y, z);

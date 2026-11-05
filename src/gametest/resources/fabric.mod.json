@@ -7,6 +7,9 @@
   "license": "MIT",
   "environment": "client",
   "entrypoints": {
+    "client": [
+      "dev.spog.teamlocator.test.QuietTestWindows"
+    ],
     "fabric-client-gametest": [
       "dev.spog.teamlocator.test.ConfigScreenGameTest",
       "dev.spog.teamlocator.test.HudGameTest",

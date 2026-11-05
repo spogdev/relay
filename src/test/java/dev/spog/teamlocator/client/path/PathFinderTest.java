@@ -142,6 +142,107 @@ class PathFinderTest {
         assertEquals(PathFinder.State.FAILED, runToEdge(grid, 0, 0, 500, 0, 1000).state());
     }
 
+    /** A cliff across the whole world, at {@code x >= 5} a long way below the rest. */
+    private static Grid cliff(int height) {
+        Grid grid = new Grid();
+        for (int x = -SIZE; x < 5; x++) {
+            for (int z = -SIZE; z <= SIZE; z++) {
+                for (int y = 1; y <= height; y++) {
+                    grid.set(x, y, z, Cell.SOLID);
+                }
+            }
+        }
+        return grid;
+    }
+
+    @Test
+    void takesAFallThatMayKillOnlyWhenToldTo() {
+        Grid grid = cliff(30);
+        PathFinder usual = new PathFinder(grid, 0, 31, 0, 10, 1, 0, 0, 0, Double.POSITIVE_INFINITY,
+                50_000, 1.0, false);
+        while (usual.step(1000) == PathFinder.State.RUNNING) {
+            // keep going
+        }
+        assertEquals(PathFinder.State.FAILED, usual.state());
+        assertFalse(usual.gaveUp(), "it looked everywhere it could reach");
+
+        PathFinder lastResort = new PathFinder(grid, 0, 31, 0, 10, 1, 0, 0, 0, Double.POSITIVE_INFINITY,
+                50_000, 1.0, false, PathFinder.MAX_WATER_FALL);
+        while (lastResort.step(1000) == PathFinder.State.RUNNING) {
+            // keep going
+        }
+        assertEquals(PathFinder.State.FOUND, lastResort.state());
+        assertEquals(1.0, lastResort.path().get(lastResort.path().size() - 1).y(), 1e-9, "down at the bottom");
+    }
+
+    @Test
+    void takesASurvivableLongFall() {
+        PathFinder search = run(cliff(PathFinder.MAX_FALL), 0, PathFinder.MAX_FALL + 1, 0, 10, 1, 0, false);
+        assertEquals(PathFinder.State.FOUND, search.state());
+        assertEquals(1.0, search.path().get(search.path().size() - 1).y(), 1e-9);
+    }
+
+    @Test
+    void routesFromTheGroundUnderSomeoneHighInTheAir() {
+        PathFinder search = run(new Grid(), 0, 16, 0, 10, 1, 0, false);
+        assertEquals(PathFinder.State.FOUND, search.state());
+        assertEquals(1.0, search.path().get(0).y(), 1e-9, "starts where they will land");
+    }
+
+    @Test
+    void routesToTheGroundUnderSomeoneHighInTheAir() {
+        PathFinder search = run(new Grid(), 0, 1, 0, 10, 16, 0, false);
+        assertEquals(PathFinder.State.FOUND, search.state());
+        assertEquals(1.0, search.path().get(search.path().size() - 1).y(), 1e-9, "ends where they will land");
+    }
+
+    @Test
+    void noRouteFromAboveLavaThroughTheLava() {
+        Cell lava = new Cell(null, false, false, true, false);
+        Grid grid = new Grid();
+        for (int y = 1; y <= 2; y++) {
+            grid.set(0, y, 0, lava);
+        }
+        // Nothing to land on but the lava: whatever is below it does not count.
+        for (int x = -2; x <= 2; x++) {
+            for (int z = -2; z <= 2; z++) {
+                grid.set(x, 1, z, lava);
+            }
+        }
+        assertEquals(PathFinder.State.FAILED, run(grid, 0, 16, 0, 10, 1, 0, false).state());
+    }
+
+    /**
+     * Deep open water, a long way across: the search that goes through it all gives up, which says
+     * it should go again trusting the distance more, and that finds the way straight off.
+     */
+    @Test
+    void crossesOpenWaterWhenTrustingTheDistanceMore() {
+        Terrain ocean = new Terrain() {
+            @Override
+            public boolean loaded(int x, int z) {
+                return Math.abs(x) <= 160 && Math.abs(z) <= 160;
+            }
+
+            @Override
+            public Cell cell(int x, int y, int z) {
+                return !loaded(x, z) ? Cell.VOID : y <= 30 ? Cell.SOLID : y <= 62 ? WATER : Cell.AIR;
+            }
+        };
+        PathFinder careful = new PathFinder(ocean, 0, 62, 0, 120, 62, 40, 8_000, 1.25, false);
+        while (careful.step(1000) == PathFinder.State.RUNNING) {
+            // keep going
+        }
+        assertEquals(PathFinder.State.FAILED, careful.state());
+        assertTrue(careful.gaveUp());
+
+        PathFinder sure = new PathFinder(ocean, 0, 62, 0, 120, 62, 40, 8_000, 2.5, false);
+        while (sure.step(1000) == PathFinder.State.RUNNING) {
+            // keep going
+        }
+        assertEquals(PathFinder.State.FOUND, sure.state());
+    }
+
     @Test
     void pearlsThroughAOneBlockHole() {
         // A wall the player cannot get past, with a hole only a block high at their feet.

@@ -6,6 +6,7 @@ import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.network.ClientPlayerEntity;
 import net.minecraft.util.Identifier;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.registry.tag.FluidTags;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.World;
 
@@ -66,9 +67,9 @@ public final class EscapeTunnels {
 
     /**
      * Where an escape tunnel aimed at {@code hit} goes when tunnel snapping is on: on the block
-     * above the top of the nearest 1x1 shaft at least {@code depth} deep with a block of it within
+     * above the top of a 1x1 shaft at least {@code depth} deep with a block of it within
      * {@code range} blocks, or null if there is none. Aimed anywhere along the shaft, even near its
-     * bottom, it goes to the top.
+     * bottom, it goes to the top. With more than one in range, see {@link #findShaft} for which.
      */
     public static Vec3d snap(World level, BlockPos hit, int depth, int range) {
         BlockPos.Mutable at = new BlockPos.Mutable();
@@ -76,6 +77,9 @@ public final class EscapeTunnels {
             at.set(x, y, z);
             return level.isPosLoaded(at) && level.getBlockState(at).getCollisionShape(level, at).isEmpty()
                     && level.getFluidState(at).isEmpty();
+        }, (x, y, z) -> {
+            at.set(x, y, z);
+            return level.isPosLoaded(at) && level.getFluidState(at).isIn(FluidTags.WATER);
         }, hit.getX(), hit.getY(), hit.getZ(), depth, range);
         return shaft == null ? null : new Vec3d(shaft[0] + 0.5, shaft[1] + 1.0, shaft[2] + 0.5);
     }
@@ -87,12 +91,19 @@ public final class EscapeTunnels {
     }
 
     /**
-     * The top block of the nearest 1x1 shaft with a block of it within {@code range} blocks of
+     * The top block of the best 1x1 shaft with a block of it within {@code range} blocks of
      * {@code hx, hy, hz}: a column of at least {@code depth} open blocks, none with an open block
      * beside it. Null if there is none.
+     *
+     * <p>Among several, one with water at the bottom wins, since landing in it takes no damage;
+     * then the longer, which takes the player further; then the nearer to where they aimed.
+     *
+     * @param water whether a block is water, for the block under a shaft
      */
-    static int[] findShaft(Open open, int hx, int hy, int hz, int depth, int range) {
+    static int[] findShaft(Open open, Open water, int hx, int hy, int hz, int depth, int range) {
         int[] best = null;
+        boolean bestWet = false;
+        int bestLength = 0;
         double bestDistance = Double.MAX_VALUE;
         for (int x = hx - range; x <= hx + range; x++) {
             for (int z = hz - range; z <= hz + range; z++) {
@@ -116,8 +127,15 @@ public final class EscapeTunnels {
                     if (top - bottom + 1 >= depth) {
                         int nearestY = Math.clamp(hy, bottom, top);
                         double distance = Math.sqrt(across + (double) (hy - nearestY) * (hy - nearestY));
-                        if (distance <= range && distance < bestDistance) {
+                        boolean wet = water.at(x, bottom - 1, z);
+                        int length = top - bottom + 1;
+                        boolean better = wet != bestWet ? wet
+                                : length != bestLength ? length > bestLength
+                                : distance < bestDistance;
+                        if (distance <= range && (best == null || better)) {
                             best = new int[] {x, top, z};
+                            bestWet = wet;
+                            bestLength = length;
                             bestDistance = distance;
                         }
                     }

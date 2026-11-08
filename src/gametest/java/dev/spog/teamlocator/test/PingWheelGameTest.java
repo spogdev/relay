@@ -154,6 +154,20 @@ public class PingWheelGameTest implements FabricClientGameTest {
                     new net.minecraft.util.math.BlockPos(px + 2, y + 6, z), 20, 5)));
             check(fromBottom.equals(snapped), "aimed near the bottom of the shaft, it snaps to the top, got "
                     + fromBottom);
+            // A second, shorter shaft with water at the bottom, as near: it wins over the dry one.
+            world.getServer().runCommand("fill " + (px + 3) + " " + (y + 4) + " " + (z - 1) + " "
+                    + (px + 5) + " " + (y + 29) + " " + (z + 1) + " minecraft:stone");
+            world.getServer().runCommand("fill " + (px + 4) + " " + (y + 8) + " " + z + " "
+                    + (px + 4) + " " + (y + 29) + " " + z + " minecraft:air");
+            world.getServer().runCommand("setblock " + (px + 4) + " " + (y + 7) + " " + z + " minecraft:water");
+            context.waitTicks(3);
+            String wet = context.computeOnClient(client -> String.valueOf(EscapeTunnels.snap(client.world,
+                    new net.minecraft.util.math.BlockPos(px + 2, y + 29, z), 20, 5)));
+            check(wet.equals(new net.minecraft.util.math.Vec3d(px + 4.5, y + 30, z + 0.5).toString()),
+                    "between a deeper dry shaft and one with water at the bottom, it snaps to the wet one, got "
+                    + wet);
+            world.getServer().runCommand("fill " + (px + 3) + " " + (y + 4) + " " + (z - 1) + " "
+                    + (px + 5) + " " + (y + 29) + " " + (z + 1) + " minecraft:air");
             world.getServer().runCommand("fill " + (px - 1) + " " + (y + 4) + " " + (z - 1) + " "
                     + (px + 1) + " " + (y + 29) + " " + (z + 1) + " minecraft:air");
 

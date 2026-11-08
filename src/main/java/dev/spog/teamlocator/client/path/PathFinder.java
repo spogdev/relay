@@ -101,9 +101,19 @@ public final class PathFinder {
      * The widest gap, in blocks, a running jump is taken across on the level or going down. Wider
      * jumps can be made, but not reliably enough to send someone over a drop.
      */
-    static final int PARKOUR_GAP = 3;
+    static final int PARKOUR_GAP = 4;
     /** The widest gap a running jump is taken across while also going up a block. */
-    static final int PARKOUR_GAP_UP = 2;
+    static final int PARKOUR_GAP_UP = 3;
+    /**
+     * The widest gap crossed with only room to stand above it: under a two-high ceiling the player
+     * hits their head as they jump, so only a block's gap, which a sprint carries them over anyway.
+     */
+    static final int PARKOUR_GAP_LOW = 1;
+    /**
+     * The room above the floor a full running jump needs: the body on top of a block's rise. A
+     * three-high tunnel has it; the very top of the jump grazing the ceiling makes no difference.
+     */
+    private static final double JUMP_ROOM = 1.0 + PLAYER_HEIGHT;
     /** How far onto the top of a wall, in blocks from its face, a climbing pearl may land. */
     static final int CLIMB_REACH = 3;
     /** Half the pearl's size, used to fit it through a gap. */
@@ -520,8 +530,9 @@ public final class PathFinder {
     /**
      * Links {@code n} to the places straight ahead a running jump reaches across a gap: up to
      * {@link #PARKOUR_GAP} blocks of it on the level or landing up to {@link #SAFE_DROP} lower, or
-     * {@link #PARKOUR_GAP_UP} landing a block higher. Only where the block in front has no floor at
-     * the player's height, since anything else is walked.
+     * {@link #PARKOUR_GAP_UP} landing a block higher, given {@link #JUMP_ROOM} above the way; with
+     * only room to stand, {@link #PARKOUR_GAP_LOW} and not up. Only where the block in front has no
+     * floor at the player's height, since anything else is walked.
      */
     private void jumps(Node n, int dx, int dz) {
         double f = n.floor;
@@ -529,11 +540,25 @@ public final class PathFinder {
             return;
         }
         int axis = dx != 0 ? ALONG_X : ALONG_Z;
-        double top = f + JUMP_HEIGHT + PLAYER_HEIGHT;
+        // Full room for the jump while it lasts, else only room to stand: a short hop.
+        boolean room = true;
+        double top = f + JUMP_ROOM;
         if (!clear(n.x, n.z, f, top, ANY)) {
-            return;
+            room = false;
+            top = f + PLAYER_HEIGHT;
+            if (!clear(n.x, n.z, f, top, ANY)) {
+                return;
+            }
         }
         for (int d = 2; d <= PARKOUR_GAP + 1; d++) {
+            if (room && !clear(n.x + dx * (d - 1), n.z + dz * (d - 1), f, top, axis)) {
+                // The ceiling comes down over the gap: from here on it is a short hop at most.
+                room = false;
+                top = f + PLAYER_HEIGHT;
+            }
+            if (!room && d - 1 > PARKOUR_GAP_LOW) {
+                return;
+            }
             // The block just jumped over has to be open all the way through the jump.
             if (!clear(n.x + dx * (d - 1), n.z + dz * (d - 1), f, top, axis)) {
                 return;
@@ -549,8 +574,9 @@ public final class PathFinder {
                     continue;
                 }
                 double rise = tf - f;
-                int gap = rise > STEP_HEIGHT + EPS ? PARKOUR_GAP_UP : PARKOUR_GAP;
-                if (rise > 1.0 + EPS || d - 1 > gap || terrain.cell(lx, ty, lz).water()
+                boolean up = rise > STEP_HEIGHT + EPS;
+                int gap = !room ? PARKOUR_GAP_LOW : up ? PARKOUR_GAP_UP : PARKOUR_GAP;
+                if (rise > 1.0 + EPS || (up && !room) || d - 1 > gap || terrain.cell(lx, ty, lz).water()
                         || !clear(lx, lz, tf, Math.max(top, tf + PLAYER_HEIGHT), axis)) {
                     break;
                 }

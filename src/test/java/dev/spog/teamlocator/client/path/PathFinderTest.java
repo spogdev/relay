@@ -701,19 +701,59 @@ class PathFinderTest {
 
     @Test
     void doesNotJumpAGapTooWideToMakeReliably() {
-        Grid grid = chasm(new Grid(), 3, 6);
+        Grid grid = chasm(new Grid(), 3, 7);
         assertEquals(PathFinder.State.FAILED, run(grid, 0, 1, 0, 10, 1, 0, false).state(),
-                "four blocks is too far to jump, and with no pearls there is no way over");
+                "five blocks is too far to jump, and with no pearls there is no way over");
         List<PathFinder.Point> path = run(grid, 0, 0, 10, 0).path();
         assertTrue(pearls(path) > 0, () -> "pearled instead, got " + path);
         assertTrue(jumps(path).isEmpty());
     }
 
     @Test
-    void doesNotJumpThreeBlocksWhileGoingUpABlock() {
-        Grid grid = raised(chasm(new Grid(), 3, 5), 6);
+    void doesNotJumpFourBlocksWhileGoingUpABlock() {
+        Grid grid = raised(chasm(new Grid(), 3, 6), 7);
         PathFinder search = run(grid, 0, 1, 0, 10, 2, 0, false);
         assertEquals(PathFinder.State.FAILED, search.state());
+    }
+
+    @Test
+    void jumpsAFourBlockGap() {
+        PathFinder search = run(chasm(new Grid(), 3, 6), 0, 1, 0, 10, 1, 0, false);
+        assertEquals(PathFinder.State.FOUND, search.state());
+        assertEquals(1, jumps(search.path()).size(), () -> "one jump, got " + search.path());
+    }
+
+    @Test
+    void jumpsAThreeBlockGapUpABlock() {
+        PathFinder search = run(raised(chasm(new Grid(), 3, 5), 6), 0, 1, 0, 10, 2, 0, false);
+        assertEquals(PathFinder.State.FOUND, search.state(), () -> "got " + search.path());
+        assertEquals(1, jumps(search.path()).size(), () -> "one jump, got " + search.path());
+    }
+
+    @Test
+    void jumpsInAThreeHighTunnel() {
+        Grid grid = chasm(new Grid(), 3, 5);
+        for (int x = 0; x <= 8; x++) {
+            for (int z = -SIZE; z <= SIZE; z++) {
+                grid.set(x, 4, z, Cell.SOLID);
+            }
+        }
+        PathFinder search = run(grid, 0, 1, 0, 10, 1, 0, false);
+        assertEquals(PathFinder.State.FOUND, search.state(), () -> "got " + search.path());
+        assertEquals(1, jumps(search.path()).size(), () -> "one jump, got " + search.path());
+    }
+
+    @Test
+    void hopsAOneBlockGapInATwoHighTunnel() {
+        Grid grid = chasm(new Grid(), 3, 3);
+        for (int x = 0; x <= 8; x++) {
+            for (int z = -SIZE; z <= SIZE; z++) {
+                grid.set(x, 3, z, Cell.SOLID);
+            }
+        }
+        PathFinder search = run(grid, 0, 1, 0, 10, 1, 0, false);
+        assertEquals(PathFinder.State.FOUND, search.state(), () -> "got " + search.path());
+        assertEquals(1, jumps(search.path()).size(), () -> "one jump, got " + search.path());
     }
 
     @Test

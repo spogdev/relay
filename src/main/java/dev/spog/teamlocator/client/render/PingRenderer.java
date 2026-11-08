@@ -145,6 +145,7 @@ public final class PingRenderer {
      * {@link #ORDER_PINS}, which is how the pin ends up over the label box that tucks under it --
      * these layers are see-through, so draw order decides, not depth.
      */
+    private static final int ORDER_HIGHLIGHT = -1;
     private static final int ORDER_LABELS = 0;
     private static final int ORDER_PINS = 1;
 
@@ -194,6 +195,8 @@ public final class PingRenderer {
             if (matrices == null || collector == null) {
                 return;
             }
+            // Under everything else: a freshly placed escape tunnel lights up its shaft.
+            TunnelHighlight.draw(mc, matrices, collector.order(ORDER_HIGHLIGHT), pings);
             Camera camera = mc.gameRenderer.mainCamera();
             org.joml.Vector3fc fwd = camera.forwardVector();
             Vec3 look = new Vec3(fwd.x(), fwd.y(), fwd.z());

@@ -27,6 +27,10 @@ public final class EscapeTunnels {
     private static final int CHUNK_REACH = 1;
     /** The most blocks a shaft is followed up or down from where it is found. */
     private static final int MAX_SHAFT = 512;
+    /** The shallowest shaft highlighted under a tunnel; anything less is just a hole. */
+    private static final int SHAFT_SHOWN = 3;
+    /** How far from a tunnel, in blocks, the shaft it marks is looked for. */
+    private static final int SHOWN_RANGE = 2;
 
     /** The highest point of the current fall, or NaN when not falling. */
     private static double fallTop = Double.NaN;
@@ -84,6 +88,23 @@ public final class EscapeTunnels {
         return shaft == null ? null : new Vec3(shaft[0] + 0.5, shaft[1] + 1.0, shaft[2] + 0.5);
     }
 
+    /**
+     * The shaft an escape tunnel at {@code x, y, z} marks, as {x, top y, z, bottom y}, or null if
+     * there is none: the best shaft at least {@link #SHAFT_SHOWN} deep within {@link #SHOWN_RANGE}
+     * blocks. A snapped tunnel sits just above its shaft's top.
+     */
+    public static int[] shaftAt(Level level, double x, double y, double z) {
+        BlockPos.MutableBlockPos at = new BlockPos.MutableBlockPos();
+        return findShaft((bx, by, bz) -> {
+            at.set(bx, by, bz);
+            return level.isLoaded(at) && level.getBlockState(at).getCollisionShape(level, at).isEmpty()
+                    && level.getFluidState(at).isEmpty();
+        }, (bx, by, bz) -> {
+            at.set(bx, by, bz);
+            return level.isLoaded(at) && level.getFluidState(at).is(FluidTags.WATER);
+        }, (int) Math.floor(x), (int) Math.floor(y - 0.5), (int) Math.floor(z), SHAFT_SHOWN, SHOWN_RANGE);
+    }
+
     /** Whether a block can be fallen through. */
     @FunctionalInterface
     interface Open {
@@ -91,7 +112,7 @@ public final class EscapeTunnels {
     }
 
     /**
-     * The top block of the best 1x1 shaft with a block of it within {@code range} blocks of
+     * The top block of the best 1x1 shaft, as {x, top y, z, bottom y}, with a block of it within {@code range} blocks of
      * {@code hx, hy, hz}: a column of at least {@code depth} open blocks, none with an open block
      * beside it. Null if there is none.
      *
@@ -133,7 +154,7 @@ public final class EscapeTunnels {
                                 : length != bestLength ? length > bestLength
                                 : distance < bestDistance;
                         if (distance <= range && (best == null || better)) {
-                            best = new int[] {x, top, z};
+                            best = new int[] {x, top, z, bottom};
                             bestWet = wet;
                             bestLength = length;
                             bestDistance = distance;

@@ -37,6 +37,9 @@ import java.util.UUID;
 public class ConfigScreenGameTest implements FabricClientGameTest {
     @Override
     public void runTest(ClientGameTestContext context) {
+        if (!Selected.run(ConfigScreenGameTest.class)) {
+            return;
+        }
         // Two trust entries, so the Trust tab draws rows rather than its empty-list line. One is
         // muted and hidden and one is left at the defaults, so both switch states and the remove
         // X are in the screenshot. Set in memory only; nothing is saved.

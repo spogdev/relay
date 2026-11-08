@@ -29,6 +29,9 @@ public class PathFindingGameTest implements FabricClientGameTest {
 
     @Override
     public void runTest(ClientGameTestContext context) {
+        if (!Selected.run(PathFindingGameTest.class)) {
+            return;
+        }
         try (TestSingleplayerContext world = context.worldBuilder().create()) {
             context.waitTicks(20);
             int[] at = context.computeOnClient(client -> new int[] {

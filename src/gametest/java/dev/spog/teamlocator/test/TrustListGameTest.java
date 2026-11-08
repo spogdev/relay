@@ -28,6 +28,9 @@ public class TrustListGameTest implements FabricClientGameTest {
 
     @Override
     public void runTest(ClientGameTestContext context) {
+        if (!Selected.run(TrustListGameTest.class)) {
+            return;
+        }
         try (TestDedicatedServerContext server = context.worldBuilder().createServer()) {
             int port = server.computeOnServer(MinecraftServer::getServerPort);
             // What the harness types, normalized the way the config does: the default port is

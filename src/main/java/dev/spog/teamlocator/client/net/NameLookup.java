@@ -53,6 +53,29 @@ public final class NameLookup {
                 });
     }
 
+    /**
+     * Completes with the account's current name, or {@code null} if there is no such account or the
+     * lookup fails. Names change; the UUID does not, so this is the way to find out what a player
+     * is called now.
+     */
+    public static CompletableFuture<String> currentName(UUID id) {
+        HttpRequest request = HttpRequest.newBuilder()
+                .uri(URI.create("https://sessionserver.mojang.com/session/minecraft/profile/"
+                        + id.toString().replace("-", "")))
+                .timeout(Duration.ofSeconds(10))
+                .GET()
+                .build();
+        return HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString())
+                .thenApply(response -> {
+                    if (response.statusCode() != 200) {
+                        return null;
+                    }
+                    JsonObject body = GSON.fromJson(response.body(), JsonObject.class);
+                    return body.has("name") ? body.get("name").getAsString() : null;
+                })
+                .exceptionally(e -> null);
+    }
+
     /** The API returns the UUID without dashes; reinsert them for {@link UUID#fromString}. */
     private static UUID undashed(String hex) {
         return UUID.fromString(hex.replaceFirst(

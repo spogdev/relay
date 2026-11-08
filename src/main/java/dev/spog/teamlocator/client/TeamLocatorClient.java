@@ -6,6 +6,7 @@ import dev.spog.teamlocator.client.compat.xaero.XaeroCompat;
 import dev.spog.teamlocator.client.config.TeamConfig;
 import dev.spog.teamlocator.client.config.TrustEntry;
 import dev.spog.teamlocator.client.render.PingRenderer;
+import dev.spog.teamlocator.client.render.PingWheelRenderer;
 
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.HitResult;
@@ -90,6 +91,7 @@ public class TeamLocatorClient implements ClientModInitializer {
                 "key.relay.show_paths", InputConstants.Type.KEYSYM, unbound, category));
 
         HudElementRegistry.addLast(TeamHud.ID, new TeamHud(CONFIG));
+        HudElementRegistry.addLast(PingWheelRenderer.ID, new PingWheelRenderer());
 
         // Register the map ping sound event (client-only mod, safe at client init).
         RelaySounds.register();
@@ -149,9 +151,8 @@ public class TeamLocatorClient implements ClientModInitializer {
             while (toggleTargetKey.consumeClick()) {
                 toggleTargetedPlayer(client);
             }
-            while (mapPingKey.consumeClick()) {
-                placeMapPing(client);
-            }
+            tickPingKey(client);
+            EscapeTunnels.tick(client);
             while (configKey.consumeClick()) {
                 client.setScreen(new TeamLocatorConfigScreen(null, CONFIG));
             }
@@ -237,33 +238,70 @@ public class TeamLocatorClient implements ClientModInitializer {
     }
 
     /**
-     * Place a location ping where the player is looking (keybind action).
+     * The Ping key: held, it shows the ping wheel; released, it pings with whatever the wheel has
+     * selected, and does nothing if that is still the centre.
+     *
+     * <p>Pressed while the crosshair is over your own ping (its name and distance showing), it
+     * withdraws that ping instead and opens no wheel. The labels appearing are the cue that the key
+     * now removes rather than places, so there is no hidden mode.
+     *
+     * <p>Opening a screen while the key is held closes the wheel without pinging.
+     */
+    /** This press of the Ping key removed a ping, so it opens no wheel until released. */
+    private static boolean pingKeySpent;
+
+    private static void tickPingKey(Minecraft client) {
+        PingWheel wheel = PingWheel.INSTANCE;
+        boolean pressed = false;
+        while (mapPingKey.consumeClick()) {
+            pressed = true;
+        }
+        boolean usable = client.player != null && client.level != null && client.screen == null;
+        if (!usable) {
+            wheel.close();
+            return;
+        }
+        if (wheel.isOpen()) {
+            if (!mapPingKey.isDown()) {
+                PingKind kind = wheel.close();
+                if (kind != null) {
+                    placeMapPing(client, kind);
+                }
+            }
+            return;
+        }
+        if (!mapPingKey.isDown()) {
+            pingKeySpent = false;
+        }
+        if (pingKeySpent || (!pressed && !mapPingKey.isDown())) {
+            return;
+        }
+        UUID self = client.getUser().getProfileId();
+        if (pressed && PingState.has(self) && PingRenderer.isHovered(self)) {
+            // Clear locally at once so the key feels immediate, and tell the relay so it clears for
+            // teammates too — otherwise the marker would linger on their screens until it expired.
+            PingState.remove(self);
+            RELAY.sendRemoveMapPing();
+            pingKeySpent = true; // no wheel for the rest of this press
+            return;
+        }
+        if (mapPingKey.isDown()) {
+            wheel.open();
+        }
+        // A tap too short to see held opens and closes within one tick: the centre, so nothing.
+    }
+
+    /**
+     * Place a location ping of the given kind where the player is looking.
      *
      * <p>Ranged by the client's render distance rather than a fixed number: a ping beyond the
      * loaded world would mark a place the viewer cannot see anyway, and the blocks to hit are not
      * even loaded to be hit. Looking at open sky simply does nothing — deliberately silent, since a
      * failure message on every mis-aimed press would be noise in a fight.
      */
-    /**
-     * Place a ping where the player is looking — or withdraw their existing one, if the key is
-     * pressed while its labels are showing.
-     *
-     * <p>The remove case is gated on the crosshair actually being over your own ping, which is the
-     * same condition that draws its name and distance. So the labels appearing are the cue that the
-     * key now removes rather than places: there is no hidden mode, and the affordance is on screen
-     * exactly when it applies. Anywhere else, the key does what it always did.
-     */
-    private static void placeMapPing(Minecraft client) {
+    private static void placeMapPing(Minecraft client, PingKind kind) {
         LocalPlayer player = client.player;
         if (player == null || client.level == null || !RELAY.isReady()) {
-            return;
-        }
-        UUID self = client.getUser().getProfileId();
-        if (PingState.has(self) && PingRenderer.isHovered(self)) {
-            // Clear locally at once so the key feels immediate, and tell the relay so it clears for
-            // teammates too — otherwise the marker would linger on their screens until it expired.
-            PingState.remove(self);
-            RELAY.sendRemoveMapPing();
             return;
         }
         double range = client.options.getEffectiveRenderDistance() * 16.0;
@@ -277,13 +315,13 @@ public class TeamLocatorClient implements ClientModInitializer {
         Vec3 at = hit.getLocation();
         String color = PingPalette.forPlayer(client.getUser().getProfileId(), CONFIG.pingColorIndex);
         String dimension = player.level().dimension().identifier().toString();
-        RELAY.sendMapPing(at.x, at.y, at.z, dimension, color);
+        RELAY.sendMapPing(at.x, at.y, at.z, dimension, color, kind);
         // Show our own ping immediately: the relay never echoes it back to us, and a marker that
         // only teammates could see would make the keybind feel broken.
         PingState.put(new PingState.Ping(client.getUser().getProfileId(), at.x, at.y, at.z,
                 player.level().dimension().identifier(),
                 0xFF000000 | Integer.parseInt(color.substring(1), 16),
-                System.currentTimeMillis()));
+                System.currentTimeMillis(), kind));
     }
 
     /**

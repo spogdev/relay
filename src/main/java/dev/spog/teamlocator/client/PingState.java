@@ -24,9 +24,9 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 @Environment(EnvType.CLIENT)
 public final class PingState {
-    /** One teammate's marker: where it is, what colour, and when it arrived. */
+    /** One teammate's marker: where it is, what colour, when it arrived and what kind it is. */
     public record Ping(UUID owner, double x, double y, double z, Identifier dimension,
-                       int argb, long placedAtMillis) {
+                       int argb, long placedAtMillis, PingKind kind) {
     }
 
     private static final Map<UUID, Ping> pings = new ConcurrentHashMap<>();
@@ -39,14 +39,24 @@ public final class PingState {
         pings.put(ping.owner(), ping);
     }
 
-    /** Drop a specific player's ping (used when they are muted after the fact). */
     /** Whether this player currently has a ping placed, expired or not. */
     public static boolean has(UUID owner) {
         return pings.containsKey(owner);
     }
 
+    /** This player's ping, expired or not, or null if they have none. */
+    public static Ping get(UUID owner) {
+        return pings.get(owner);
+    }
+
+    /** Drop a specific player's ping (used when they are muted after the fact). */
     public static void remove(UUID owner) {
         pings.remove(owner);
+    }
+
+    /** Drop this ping, unless its owner has already replaced it with another. */
+    public static void remove(Ping ping) {
+        pings.remove(ping.owner(), ping);
     }
 
     /**

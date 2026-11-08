@@ -993,6 +993,7 @@ public final class RelayClient {
             try {
                 JsonObject e = el.getAsJsonObject();
                 UUID id = UUID.fromString(e.get("id").getAsString());
+                dev.spog.teamlocator.client.PlayerNames.check(id);
                 Identifier dim = Identifier.tryParse(e.get("dimension").getAsString());
                 ClientState.updatePosition(new TrackedPos(
                         id,

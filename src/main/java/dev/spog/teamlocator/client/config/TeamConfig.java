@@ -69,6 +69,22 @@ public class TeamConfig {
     /** A named trust list (a set of entries). */
     public static class TrustList {
         public List<TrustEntry> trusted = new ArrayList<>();
+
+        /** Updates the name saved for this player, returning whether it changed. */
+        public boolean rename(UUID id, String name) {
+            boolean changed = false;
+            for (TrustEntry e : trusted) {
+                try {
+                    if (e.uuid().equals(id) && !name.equals(e.name)) {
+                        e.name = name;
+                        changed = true;
+                    }
+                } catch (RuntimeException ignored) {
+                    // corrupt uuid string in config; skip
+                }
+            }
+            return changed;
+        }
     }
 
     // ---- persisted fields (Gson) ----
@@ -705,6 +721,19 @@ public class TeamConfig {
             }
         }
         return null;
+    }
+
+    /**
+     * Updates the name saved for this player on every trust list they are on. The caller saves.
+     *
+     * @return whether any name changed
+     */
+    public boolean rename(UUID id, String name) {
+        boolean changed = global.rename(id, name);
+        for (TrustList list : servers.values()) {
+            changed |= list.rename(id, name);
+        }
+        return changed;
     }
 
     private static String nameIn(TrustList list, UUID id) {

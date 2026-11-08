@@ -1,6 +1,7 @@
 package dev.spog.teamlocator.test;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import dev.spog.teamlocator.client.EscapeTunnels;
 import dev.spog.teamlocator.client.PingKind;
 import dev.spog.teamlocator.client.PingState;
 import dev.spog.teamlocator.client.PingWheel;
@@ -31,6 +32,9 @@ public class PingWheelGameTest implements FabricClientGameTest {
 
     @Override
     public void runTest(ClientGameTestContext context) {
+        if (!Selected.run(PingWheelGameTest.class)) {
+            return;
+        }
         try (TestSingleplayerContext world = context.worldBuilder().create()) {
             context.waitTicks(20);
             world.getServer().runCommand("gamemode creative @a");
@@ -61,6 +65,18 @@ public class PingWheelGameTest implements FabricClientGameTest {
             context.waitTicks(2);
             check(context.computeOnClient(client -> client.player.getYRot()) != startYaw,
                     "the mouse turns the camera while the wheel is closed");
+
+            // Off by default: holding Ping opens nothing.
+            check(context.computeOnClient(client -> !TeamLocatorClient.CONFIG.pingWheelEnabled),
+                    "the ping wheel is off by default");
+            context.getInput().holdKey(options -> pingKey(Minecraft.getInstance()));
+            context.waitTicks(3);
+            check(context.computeOnClient(client -> !PingWheel.INSTANCE.isOpen()),
+                    "with the wheel off, holding Ping opens no wheel");
+            context.getInput().releaseKey(options -> pingKey(Minecraft.getInstance()));
+            context.waitTicks(2);
+            context.runOnClient(client -> TeamLocatorClient.CONFIG.pingWheelEnabled = true);
+
             context.getInput().holdKey(options -> pingKey(Minecraft.getInstance()));
             context.waitTicks(2);
             check(context.computeOnClient(client -> PingWheel.INSTANCE.isOpen()),
@@ -71,20 +87,28 @@ public class PingWheelGameTest implements FabricClientGameTest {
 
             float[] before = context.computeOnClient(client ->
                     new float[] {client.player.getYRot(), client.player.getXRot()});
-            context.getInput().moveCursor(4, 200);
+            context.getInput().moveCursor(200, 4);
             context.waitTicks(3);
             float[] after = context.computeOnClient(client ->
                     new float[] {client.player.getYRot(), client.player.getXRot()});
             check(Arrays.equals(before, after), "the camera stays still while the wheel is open, was "
                     + Arrays.toString(before) + " now " + Arrays.toString(after));
             check(context.computeOnClient(client -> PingWheel.INSTANCE.selected())
-                    == PingKind.ESCAPE_TUNNEL, "moving down selects Escape Tunnel");
+                    == PingKind.ESCAPE_TUNNEL, "moving right selects Escape Tunnel");
             context.takeScreenshot("ping-wheel-escape-tunnel");
 
-            context.getInput().moveCursor(0, -400);
+            context.getInput().moveCursor(-400, 0);
             context.waitTicks(3);
             check(context.computeOnClient(client -> PingWheel.INSTANCE.selected()) == PingKind.PING,
-                    "moving back up swings round to Ping");
+                    "moving left swings across to Ping");
+            context.takeScreenshot("ping-wheel-ping");
+
+            // Most of the way back to the middle selects the centre again.
+            int snap = context.computeOnClient(client -> TeamLocatorClient.CONFIG.pingWheelSnapDistance);
+            context.getInput().moveCursor(snap * 0.8, 0);
+            context.waitTicks(3);
+            check(context.computeOnClient(client -> PingWheel.INSTANCE.selected() == null),
+                    "coming back to the middle snaps back to the centre");
 
             context.getInput().releaseKey(options -> pingKey(Minecraft.getInstance()));
             context.waitTicks(2);
@@ -94,6 +118,39 @@ public class PingWheelGameTest implements FabricClientGameTest {
             context.waitTicks(3);
             float turned = context.computeOnClient(client -> client.player.getYRot());
             check(turned != after[0], "the mouse turns the camera again once the wheel is closed");
+
+            // Sneaking closes it, and it stays shut until Ping is let go.
+            context.getInput().holdKey(options -> pingKey(Minecraft.getInstance()));
+            context.waitTicks(2);
+            context.getInput().moveCursor(-200, 0);
+            context.waitTicks(2);
+            check(context.computeOnClient(client -> PingWheel.INSTANCE.isOpen()), "the wheel is open again");
+            context.getInput().holdKey(options -> options.keyShift);
+            context.waitTicks(3);
+            check(context.computeOnClient(client -> !PingWheel.INSTANCE.isOpen()), "sneaking closes the wheel");
+            context.getInput().releaseKey(options -> options.keyShift);
+            context.waitTicks(3);
+            check(context.computeOnClient(client -> !PingWheel.INSTANCE.isOpen()),
+                    "it stays shut while Ping is still held");
+            context.getInput().releaseKey(options -> pingKey(Minecraft.getInstance()));
+            context.waitTicks(2);
+
+            // Tunnel snapping: a 1x1 shaft 25 deep down a stone pillar beside the player.
+            int px = x + 8;
+            world.getServer().runCommand("fill " + (px - 1) + " " + (y + 4) + " " + (z - 1) + " "
+                    + (px + 1) + " " + (y + 29) + " " + (z + 1) + " minecraft:stone");
+            world.getServer().runCommand("fill " + px + " " + (y + 5) + " " + z + " "
+                    + px + " " + (y + 29) + " " + z + " minecraft:air");
+            context.waitTicks(3);
+            String snapped = context.computeOnClient(client -> String.valueOf(EscapeTunnels.snap(client.level,
+                    new net.minecraft.core.BlockPos(px + 1, y + 29, z), 20)));
+            check(snapped.equals(new net.minecraft.world.phys.Vec3(px + 0.5, y + 30, z + 0.5).toString()),
+                    "a tunnel aimed beside the shaft snaps onto the block above it, got " + snapped);
+            String tooDeep = context.computeOnClient(client -> String.valueOf(EscapeTunnels.snap(client.level,
+                    new net.minecraft.core.BlockPos(px + 1, y + 29, z), 30)));
+            check(tooDeep.equals("null"), "a shaft shallower than needed is not snapped to, got " + tooDeep);
+            world.getServer().runCommand("fill " + (px - 1) + " " + (y + 4) + " " + (z - 1) + " "
+                    + (px + 1) + " " + (y + 29) + " " + (z + 1) + " minecraft:air");
 
             // Escape tunnels: a teammate's beside the drop, the player's own, and one three chunks off.
             int dropX = x + 4;
@@ -121,6 +178,15 @@ public class PingWheelGameTest implements FabricClientGameTest {
                     "the player's own tunnel stays");
             check(context.computeOnClient(client -> PingState.has(JEB)),
                     "a tunnel three chunks away stays");
+
+            // A teammate's tunnel straight ahead, under the crosshair, so its labels show.
+            world.getServer().runCommand("tp @a " + (x + 0.5) + " " + y + " " + (z + 0.5) + " 0 0");
+            context.waitTicks(5);
+            context.runOnClient(client -> PingState.put(new PingState.Ping(NOTCH, x + 0.5,
+                    client.player.getEyeY() - 0.65, z + 6.5, client.level.dimension().identifier(),
+                    0xFF40C0FF, System.currentTimeMillis(), PingKind.ESCAPE_TUNNEL)));
+            context.waitTicks(5);
+            context.takeScreenshot("escape-tunnel-labels");
         }
     }
 

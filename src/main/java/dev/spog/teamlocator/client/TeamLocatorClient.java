@@ -238,14 +238,16 @@ public class TeamLocatorClient implements ClientModInitializer {
     }
 
     /**
-     * The Ping key: held, it shows the ping wheel; released, it pings with whatever the wheel has
-     * selected, and does nothing if that is still the centre.
+     * The Ping key. With the ping wheel on, holding it shows the wheel and releasing it pings with
+     * whatever the wheel has selected, or does nothing if that is still the centre. With the wheel
+     * off, a press places a plain ping.
      *
      * <p>Pressed while the crosshair is over your own ping (its name and distance showing), it
      * withdraws that ping instead and opens no wheel. The labels appearing are the cue that the key
      * now removes rather than places, so there is no hidden mode.
      *
-     * <p>Opening a screen while the key is held closes the wheel without pinging.
+     * <p>Opening a screen while the key is held, or sneaking if Sneak Close is on, closes the wheel
+     * without pinging.
      */
     /** This press of the Ping key removed a ping, so it opens no wheel until released. */
     private static boolean pingKeySpent;
@@ -262,6 +264,12 @@ public class TeamLocatorClient implements ClientModInitializer {
             return;
         }
         if (wheel.isOpen()) {
+            if (!CONFIG.pingWheelEnabled
+                    || (CONFIG.pingWheelSneakClose && client.options.keyShift.isDown())) {
+                wheel.close();
+                pingKeySpent = true; // no wheel again until the key is let go
+                return;
+            }
             if (!mapPingKey.isDown()) {
                 PingKind kind = wheel.close();
                 if (kind != null) {
@@ -283,6 +291,12 @@ public class TeamLocatorClient implements ClientModInitializer {
             PingState.remove(self);
             RELAY.sendRemoveMapPing();
             pingKeySpent = true; // no wheel for the rest of this press
+            return;
+        }
+        if (!CONFIG.pingWheelEnabled) {
+            if (pressed) {
+                placeMapPing(client, PingKind.PING);
+            }
             return;
         }
         if (mapPingKey.isDown()) {
@@ -313,6 +327,12 @@ public class TeamLocatorClient implements ClientModInitializer {
             return; // nothing within the loaded world; no ping, no message
         }
         Vec3 at = hit.getLocation();
+        if (kind == PingKind.ESCAPE_TUNNEL && CONFIG.escapeTunnelSnapping) {
+            Vec3 shaft = EscapeTunnels.snap(client.level, hit.getBlockPos(), CONFIG.escapeTunnelClearBlocks);
+            if (shaft != null) {
+                at = shaft;
+            }
+        }
         String color = PingPalette.forPlayer(client.getUser().getProfileId(), CONFIG.pingColorIndex);
         String dimension = player.level().dimension().identifier().toString();
         RELAY.sendMapPing(at.x, at.y, at.z, dimension, color, kind);

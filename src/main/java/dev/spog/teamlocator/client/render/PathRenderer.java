@@ -28,7 +28,8 @@ import java.util.Map;
  * Draws the route to each teammate as a line along the ground, see-through so it can be followed
  * round corners and through the floor. Stretches that need an ender pearl are a dashed purple arc
  * from the floor where to throw it, through the gap, to the floor where it lands, with a ring on the
- * floor at each end. The walked stretches have their corners rounded off, so the line reads as a way
+ * floor at each end. Running jumps across a gap are drawn the same way but as a solid arc in the
+ * route's own colour. The walked stretches have their corners rounded off, so the line reads as a way
  * to go rather than a staircase of block centres, and are drawn as one unbroken strip; the line
  * starts at your feet and curves onto the route, wherever on it you are, and curves off it at the
  * other end to finish at the teammate's feet.
@@ -156,9 +157,12 @@ public final class PathRenderer {
         }
         for (int i = 1; i < route.size(); i++) {
             PathFinder.Point b = route.get(i);
-            if (!b.pearl()) {
+            if (!b.pearl() && !b.jump()) {
                 continue;
             }
+            // A pearl's arc is dashed and purple; a jump's is solid, in the route's own colour.
+            boolean dashed = b.pearl();
+            int arcRgb = dashed ? PEARL_RGB : rgb;
             PathFinder.Point a = route.get(i - 1);
             Vec3 from = new Vec3(a.x(), a.y() + LIFT, a.z()).subtract(cam);
             Vec3 to = new Vec3(b.x(), b.y() + LIFT, b.z()).subtract(cam);
@@ -172,14 +176,14 @@ public final class PathRenderer {
                 double t = s / (double) ARC_SEGMENTS;
                 double u = 1 - t;
                 Vec3 p = from.scale(u * u).add(control.scale(2 * u * t)).add(to.scale(t * t));
-                if (s % 2 == 1) {
-                    ribbon(buffer, pose, prev, p, PEARL_RGB);
+                if (!dashed || s % 2 == 1) {
+                    ribbon(buffer, pose, prev, p, arcRgb);
                 }
                 prev = p;
             }
-            // Where to stand and throw, and where you land.
-            ring(buffer, pose, from, THROW_RING, PEARL_RGB);
-            ring(buffer, pose, to, LAND_RING, PEARL_RGB);
+            // Where to stand and throw or jump from, and where you land.
+            ring(buffer, pose, from, THROW_RING, arcRgb);
+            ring(buffer, pose, to, LAND_RING, arcRgb);
         }
     }
 
@@ -272,7 +276,7 @@ public final class PathRenderer {
         List<Vec3> walk = new ArrayList<>();
         for (PathFinder.Point p : route) {
             Vec3 at = new Vec3(p.x(), p.y() + LIFT, p.z());
-            if (p.pearl()) {
+            if (p.pearl() || p.jump()) {
                 walks.add(walk);
                 walk = new ArrayList<>();
             }

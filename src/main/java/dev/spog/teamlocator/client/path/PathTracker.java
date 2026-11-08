@@ -236,10 +236,10 @@ public final class PathTracker {
         if (nearest < 0) {
             return false;
         }
-        // Aimed past the nearest point, but at a walked one: arriving by pearl is the route's own
-        // step, and the way back should end where that step begins.
+        // Aimed past the nearest point, but at a walked one: arriving by pearl or jump is the
+        // route's own step, and the way back should end where that step begins.
         int at = Math.min(nearest + REJOIN_AHEAD, points.size() - 1);
-        while (at > nearest && points.get(at).pearl()) {
+        while (at > nearest && (points.get(at).pearl() || points.get(at).jump())) {
             at--;
         }
         PathFinder.Point target = points.get(at);

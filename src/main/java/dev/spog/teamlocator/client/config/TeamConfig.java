@@ -149,10 +149,33 @@ public class TeamConfig {
      * is moving towards. Lower is quicker to flick; higher is harder to pick by accident.
      */
     public int pingWheelSnapDistance = 40;
+    /**
+     * Whether holding Ping opens the ping wheel. Off, a press places a plain ping where the player
+     * is looking, as before the wheel.
+     */
+    public boolean pingWheelEnabled = false;
+    /** Whether sneaking while the ping wheel is open closes it without pinging. */
+    public boolean pingWheelSneakClose = true;
+    /** Whether bringing the mouse back near the middle of the wheel selects the centre again. */
+    public boolean pingWheelCentreSnapback = true;
+    /**
+     * Whether an escape tunnel placed near a 1x1 shaft going straight down at least
+     * {@link #escapeTunnelClearBlocks} deep moves onto the block above the shaft.
+     */
+    public boolean escapeTunnelSnapping = false;
+    /**
+     * How far, in blocks, someone has to fall near a teammate's escape tunnel to use it up; also how
+     * deep a shaft has to be for tunnel snapping. 5 to 100, in steps of 5.
+     */
+    public int escapeTunnelClearBlocks = 20;
 
     /** Smallest and largest {@link #pingWheelSnapDistance} the slider offers. */
     public static final int PING_WHEEL_SNAP_MIN = 5;
     public static final int PING_WHEEL_SNAP_MAX = 200;
+
+    /** The steps the Blocks to Clear slider offers: 5 to 100 in fives. */
+    public static final int[] ESCAPE_TUNNEL_CLEAR_STEPS = java.util.stream.IntStream
+            .rangeClosed(1, 20).map(i -> i * 5).toArray();
 
     /**
      * How long this player sees a ping, in milliseconds. Infinite is {@link Long#MAX_VALUE}, since a
@@ -387,6 +410,10 @@ public class TeamConfig {
         if (mapPingCooldownSeconds < 0 || mapPingCooldownSeconds > 600) mapPingCooldownSeconds = 0;
         if (pingWheelSnapDistance < PING_WHEEL_SNAP_MIN || pingWheelSnapDistance > PING_WHEEL_SNAP_MAX) {
             pingWheelSnapDistance = 40;
+        }
+        if (escapeTunnelClearBlocks < 5 || escapeTunnelClearBlocks > 100
+                || escapeTunnelClearBlocks % 5 != 0) {
+            escapeTunnelClearBlocks = 20;
         }
         // A blank or multi-character prefix would either swallow every message or never match, so
         // fall back rather than leave the user unable to chat normally. Whitespace is rejected for

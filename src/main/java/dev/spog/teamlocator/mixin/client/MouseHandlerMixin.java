@@ -28,7 +28,8 @@ public abstract class MouseHandlerMixin {
         if (!wheel.isOpen()) {
             return;
         }
-        wheel.move(cursorDeltaX, cursorDeltaY, TeamLocatorClient.CONFIG.pingWheelSnapDistance);
+        wheel.move(cursorDeltaX, cursorDeltaY, TeamLocatorClient.CONFIG.pingWheelSnapDistance,
+                TeamLocatorClient.CONFIG.pingWheelCentreSnapback);
         cursorDeltaX = 0;
         cursorDeltaY = 0;
         ci.cancel();

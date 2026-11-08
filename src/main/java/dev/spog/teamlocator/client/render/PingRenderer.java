@@ -98,13 +98,6 @@ public final class PingRenderer {
     /** Text size in world units, scaled from the 1-unit marker so it sits beside it. */
     private static final float TEXT_SCALE = 0.04f;
     /**
-     * Half-width of the pin's actual artwork on its quad. The texture is 16px wide but the opaque
-     * pin only spans x=2..13, so the art occupies the middle 0.75 of a quad that runs -0.5..+0.5 —
-     * its visible edge is at 0.375, not 0.5. Measuring labels from here rather than the quad edge is
-     * what stops them floating away from the icon with a band of transparent padding between.
-     */
-    private static final float PIN_EDGE = 0.375f;
-    /**
      * Gap between the pin's visible edge and the nearest edge of each label BOX, in marker-widths.
      * Zero puts the box flush against the artwork; negative overlaps it slightly. The text itself is
      * inset a further {@link #TAG_PAD_X} inside the box, so this is measured to the box, not to the
@@ -306,7 +299,7 @@ public final class PingRenderer {
         // always tells the truth about how far the spot is.
         String name = PlayerNames.displayName(mc, ping.owner());
         String dist = Math.round(trueDistance) + "m";
-        drawLabels(mc.textRenderer, consumers, pose, name, dist, alpha, ping.argb());
+        drawLabels(mc.textRenderer, consumers, pose, name, dist, alpha, ping.argb(), ping.kind());
         matrices.pop();
     }
 
@@ -351,7 +344,8 @@ public final class PingRenderer {
      */
     private static void drawLabels(TextRenderer font, VertexConsumerProvider consumers,
                                    MatrixStack.Entry pose, String name, String dist, int alpha,
-                                   int rgb) {
+                                   int rgb,
+                                   dev.spog.teamlocator.client.PingKind kind) {
         // Both labels take the ping's own colour, so a callout reads as one object; the distance is
         // supporting detail, so it takes a darkened version of the same hue rather than a grey.
         // The palette is UUID-derived, so plenty of ping colours are genuinely dark (a muted navy is
@@ -364,19 +358,19 @@ public final class PingRenderer {
         // Raise the labels above the marker centre and vertically centre the glyphs on that line.
         float textY = LABEL_RAISE - font.fontHeight * TEXT_SCALE / 2.0f;
 
-        // Offsets are measured to the BOX edge. The pin texture is mostly transparent padding around
-        // the actual pin art, so PIN_EDGE — not the 0.5 quad edge — is where the icon visually ends;
-        // butting the boxes against the quad edge would leave an obvious floating gap.
+        // Offsets are measured to the BOX edge. Each icon's texture has transparent padding round
+        // its art, so the kind's own art edges -- not the 0.5 quad edge -- are where the icon
+        // visually ends; butting the boxes against the quad edge would leave a floating gap.
         float nameW = font.getWidth(name) * TEXT_SCALE;
         // Name box: its right edge lands on the pin's left edge, so the text starts a box-width
         // plus one padding further left.
-        float nameBoxRight = -PIN_EDGE - LABEL_GAP;
+        float nameBoxRight = kind.artLeft - LABEL_GAP;
         drawBoxedLabel(font, consumers, pose, name,
                 nameBoxRight - TAG_PAD_X - nameW, textY, textArgb, alpha);
 
         // Distance box: its left edge lands on the pin's right edge. The glyphs sit a pixel right of
         // where the box places them — the box itself stays put.
-        float distBoxLeft = PIN_EDGE + LABEL_GAP;
+        float distBoxLeft = kind.artRight + LABEL_GAP;
         drawBoxedLabel(font, consumers, pose, dist,
                 distBoxLeft + TAG_PAD_X, textY, distArgb, alpha, TEXT_SCALE);
     }

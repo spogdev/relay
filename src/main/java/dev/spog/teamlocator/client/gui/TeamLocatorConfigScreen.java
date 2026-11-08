@@ -312,10 +312,41 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
         }
 
         body.section(RelayLang.text("relay.config.section.ping_wheel"));
+        body.toggle(RelayLang.text("relay.config.ping_wheel_enabled"), config.pingWheelEnabled,
+                RelayLang.text("relay.config.ping_wheel_enabled.desc"), on -> {
+                    config.pingWheelEnabled = on;
+                    config.save();
+                });
+        boolean wheel = config.pingWheelEnabled;
+        body.toggle(RelayLang.text("relay.config.ping_wheel_sneak_close"), config.pingWheelSneakClose,
+                wheel, RelayLang.text("relay.config.ping_wheel_sneak_close.desc"), on -> {
+                    config.pingWheelSneakClose = on;
+                    config.save();
+                });
+        body.toggle(RelayLang.text("relay.config.ping_wheel_snapback"),
+                config.pingWheelCentreSnapback, wheel,
+                RelayLang.text("relay.config.ping_wheel_snapback.desc"), on -> {
+                    config.pingWheelCentreSnapback = on;
+                    config.save();
+                });
         body.slider(RelayLang.text("relay.config.ping_wheel_snap"), config.pingWheelSnapDistance,
                 TeamConfig.PING_WHEEL_SNAP_MIN, TeamConfig.PING_WHEEL_SNAP_MAX, "px",
-                RelayLang.text("relay.config.ping_wheel_snap.desc"), true, value -> {
+                RelayLang.text("relay.config.ping_wheel_snap.desc"), wheel, value -> {
                     config.pingWheelSnapDistance = value;
+                    config.save();
+                });
+
+        body.section(RelayLang.text("relay.config.section.escape_tunnel"));
+        body.toggle(RelayLang.text("relay.config.tunnel_snapping"), config.escapeTunnelSnapping,
+                RelayLang.text("relay.config.tunnel_snapping.desc"), on -> {
+                    config.escapeTunnelSnapping = on;
+                    config.save();
+                });
+        body.slider(RelayLang.text("relay.config.tunnel_clear_blocks"), config.escapeTunnelClearBlocks,
+                5, 100, " blocks", RelayLang.text("relay.config.tunnel_clear_blocks.desc"), true,
+                value -> {
+                    // In fives: the slider picks any whole number along it.
+                    config.escapeTunnelClearBlocks = Math.clamp(Math.round(value / 5.0f) * 5, 5, 100);
                     config.save();
                 });
     }

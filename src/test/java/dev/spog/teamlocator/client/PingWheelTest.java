@@ -24,61 +24,94 @@ class PingWheelTest {
     void staysOnTheCentreUntilTheMouseHasMovedTheSnapDistance() {
         PingWheel wheel = new PingWheel();
         wheel.open();
-        wheel.move(0, -20, SNAP);
-        wheel.move(0, -19, SNAP);
+        wheel.move(-20, 0, SNAP, true);
+        wheel.move(-19, 0, SNAP, true);
         assertNull(wheel.selected());
-        wheel.move(0, -1, SNAP);
+        wheel.move(-1, 0, SNAP, true);
         assertEquals(PingKind.PING, wheel.selected());
     }
 
     @Test
-    void snapsToTheKindTheMouseMovesTowards() {
+    void pingIsOnTheLeftAndEscapeTunnelOnTheRight() {
         PingWheel wheel = new PingWheel();
         wheel.open();
-        wheel.move(3, 60, SNAP); // down, a little right
+        wheel.move(60, 3, SNAP, true); // right, a little down
         assertEquals(PingKind.ESCAPE_TUNNEL, wheel.selected());
         assertEquals(PingKind.ESCAPE_TUNNEL, wheel.close());
+        wheel.open();
+        wheel.move(-60, -3, SNAP, true);
+        assertEquals(PingKind.PING, wheel.selected());
     }
 
     @Test
-    void movesFromOneKindToAnotherWithoutGoingBackThroughTheCentre() {
+    void movingUpOrDownPicksWhicheverHalfItLeansInto() {
         PingWheel wheel = new PingWheel();
         wheel.open();
-        wheel.move(0, -100, SNAP);
-        assertEquals(PingKind.PING, wheel.selected());
-        // Halfway back towards the centre keeps the selection.
-        wheel.move(0, 20, SNAP);
-        assertEquals(PingKind.PING, wheel.selected());
-        // Across to the far edge picks the other kind.
-        wheel.move(0, 100, SNAP);
+        wheel.move(5, -60, SNAP, true); // up, a little right
         assertEquals(PingKind.ESCAPE_TUNNEL, wheel.selected());
+        wheel.move(-30, 0, SNAP, true); // round the top to the left
+        assertEquals(PingKind.PING, wheel.selected());
+    }
+
+    @Test
+    void movesFromOneKindToAnotherAcrossTheWheel() {
+        PingWheel wheel = new PingWheel();
+        wheel.open();
+        wheel.move(-100, 0, SNAP, false);
+        assertEquals(PingKind.PING, wheel.selected());
+        wheel.move(20, 0, SNAP, false);
+        assertEquals(PingKind.PING, wheel.selected(), "halfway back keeps the selection");
+        wheel.move(100, 0, SNAP, false);
+        assertEquals(PingKind.ESCAPE_TUNNEL, wheel.selected());
+    }
+
+    @Test
+    void centreSnapbackSelectsTheCentreWhenTheMouseComesBack() {
+        PingWheel wheel = new PingWheel();
+        wheel.open();
+        wheel.move(-100, 0, SNAP, true);
+        wheel.move(20, 0, SNAP, true);
+        assertEquals(PingKind.PING, wheel.selected(), "halfway back is not back yet");
+        wheel.move(15, 0, SNAP, true);
+        assertNull(wheel.selected(), "most of the way back selects the centre");
+        assertNull(wheel.close());
+    }
+
+    @Test
+    void withoutSnapbackTheSelectionHoldsAtTheMiddle() {
+        PingWheel wheel = new PingWheel();
+        wheel.open();
+        wheel.move(-100, 0, SNAP, false);
+        wheel.move(40, 0, SNAP, false);
+        assertEquals(PingKind.PING, wheel.selected());
     }
 
     @Test
     void reopeningStartsOnTheCentreAgain() {
         PingWheel wheel = new PingWheel();
         wheel.open();
-        wheel.move(0, -100, SNAP);
+        wheel.move(-100, 0, SNAP, true);
         wheel.close();
         wheel.open();
         assertNull(wheel.selected());
-        wheel.move(0, 39, SNAP);
+        wheel.move(-39, 0, SNAP, true);
         assertNull(wheel.selected(), "no movement is carried over from last time");
     }
 
     @Test
     void movementWhileClosedIsIgnored() {
         PingWheel wheel = new PingWheel();
-        wheel.move(0, -100, SNAP);
+        wheel.move(-100, 0, SNAP, true);
         assertNull(wheel.close());
     }
 
     @Test
-    void slotsRunClockwiseFromTheTop() {
-        assertEquals(0, PingWheel.nearest(0, -1, 4));
-        assertEquals(1, PingWheel.nearest(1, 0, 4));
-        assertEquals(2, PingWheel.nearest(0, 1, 4));
-        assertEquals(3, PingWheel.nearest(-1, 0, 4));
-        assertEquals(0, PingWheel.nearest(-0.1, -1, 4));
+    void slotsRunClockwiseFromTheLeft() {
+        assertEquals(0, PingWheel.nearest(-1, 0, 4));
+        assertEquals(1, PingWheel.nearest(0, -1, 4));
+        assertEquals(2, PingWheel.nearest(1, 0, 4));
+        assertEquals(3, PingWheel.nearest(0, 1, 4));
+        assertEquals(0, PingWheel.nearest(-1, 1, 2), "down and left is the left half");
+        assertEquals(1, PingWheel.nearest(0.1, 1, 2), "down and a little right is the right half");
     }
 }

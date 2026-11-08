@@ -14,7 +14,7 @@ class EscapeTunnelsTest {
         top = EscapeTunnels.fallTop(top, 71.2, false); // still rising
         top = EscapeTunnels.fallTop(top, 52, false);
         assertEquals(71.2, top);
-        assertTrue(top - 51 >= EscapeTunnels.FALL_BLOCKS);
+        assertEquals(20.2, top - 51, 1e-9);
     }
 
     @Test
@@ -36,5 +36,51 @@ class EscapeTunnelsTest {
         // Negative chunks round down, not towards zero.
         assertTrue(EscapeTunnels.near(-40, -40, -20, -20));
         assertFalse(EscapeTunnels.near(-49, -20, -20, -20));
+    }
+
+    /** Solid ground up to y 63 with a 1x1 shaft at (shaftX, shaftZ) from y 63 down {@code depth}. */
+    private static EscapeTunnels.Open groundWithShaft(int shaftX, int shaftZ, int depth) {
+        return (x, y, z) -> y >= 64 || (x == shaftX && z == shaftZ && y > 63 - depth);
+    }
+
+    @Test
+    void findsTheShaftNearWhereThePlayerIsLooking() {
+        int[] shaft = EscapeTunnels.findShaft(groundWithShaft(2, -1, 25), 0, 63, 0, 20, 2);
+        assertTrue(shaft != null);
+        assertEquals(2, shaft[0]);
+        assertEquals(63, shaft[1], "its top block, just below the ground's surface");
+        assertEquals(-1, shaft[2]);
+    }
+
+    @Test
+    void findsTheShaftWhenLookingDownIt() {
+        // Looking down the hole, the hit is on its bottom or a wall far below the top.
+        int[] shaft = EscapeTunnels.findShaft(groundWithShaft(0, 0, 25), 1, 45, 0, 20, 2);
+        assertTrue(shaft != null);
+        assertEquals(63, shaft[1]);
+    }
+
+    @Test
+    void aShaftShallowerThanNeededIsNotSnappedTo() {
+        assertEquals(null, EscapeTunnels.findShaft(groundWithShaft(1, 0, 19), 0, 63, 0, 20, 2));
+    }
+
+    @Test
+    void aWideHoleIsNotAShaft() {
+        EscapeTunnels.Open wide = (x, y, z) -> y >= 64 || (x >= 0 && x <= 1 && z == 0 && y > 30);
+        assertEquals(null, EscapeTunnels.findShaft(wide, 0, 63, 0, 20, 2));
+    }
+
+    @Test
+    void aShaftOutOfReachIsNotSnappedTo() {
+        assertEquals(null, EscapeTunnels.findShaft(groundWithShaft(3, 0, 25), 0, 63, 0, 20, 2));
+    }
+
+    @Test
+    void picksTheNearerOfTwoShafts() {
+        EscapeTunnels.Open two = (x, y, z) -> y >= 64
+                || ((x == 2 || x == -1) && z == 0 && y > 30);
+        int[] shaft = EscapeTunnels.findShaft(two, 0, 63, 0, 20, 2);
+        assertEquals(-1, shaft[0]);
     }
 }

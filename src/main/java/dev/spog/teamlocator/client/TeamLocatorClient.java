@@ -328,7 +328,8 @@ public class TeamLocatorClient implements ClientModInitializer {
         }
         Vec3d at = hit.getPos();
         if (kind == PingKind.ESCAPE_TUNNEL && CONFIG.escapeTunnelSnapping) {
-            Vec3d shaft = EscapeTunnels.snap(client.world, hit.getBlockPos(), CONFIG.escapeTunnelClearBlocks);
+            Vec3d shaft = EscapeTunnels.snap(client.world, hit.getBlockPos(), CONFIG.escapeTunnelClearBlocks,
+                    CONFIG.escapeTunnelSnapRange);
             if (shaft != null) {
                 at = shaft;
             }

@@ -342,6 +342,13 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
                     config.escapeTunnelSnapping = on;
                     config.save();
                 });
+        body.slider(RelayLang.text("relay.config.tunnel_snap_range"), config.escapeTunnelSnapRange,
+                TeamConfig.ESCAPE_TUNNEL_SNAP_MIN, TeamConfig.ESCAPE_TUNNEL_SNAP_MAX, " blocks",
+                RelayLang.text("relay.config.tunnel_snap_range.desc"), config.escapeTunnelSnapping,
+                value -> {
+                    config.escapeTunnelSnapRange = value;
+                    config.save();
+                });
         body.slider(RelayLang.text("relay.config.tunnel_clear_blocks"), config.escapeTunnelClearBlocks,
                 5, 100, " blocks", RelayLang.text("relay.config.tunnel_clear_blocks.desc"), true,
                 value -> {

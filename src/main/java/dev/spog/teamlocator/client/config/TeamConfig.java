@@ -168,6 +168,15 @@ public class TeamConfig {
      * deep a shaft has to be for tunnel snapping. 5 to 100, in steps of 5.
      */
     public int escapeTunnelClearBlocks = 20;
+    /**
+     * How close, in blocks, an escape tunnel has to be aimed to a shaft's nearest block for tunnel
+     * snapping to move it there.
+     */
+    public int escapeTunnelSnapRange = 5;
+
+    /** Smallest and largest {@link #escapeTunnelSnapRange} the slider offers. */
+    public static final int ESCAPE_TUNNEL_SNAP_MIN = 1;
+    public static final int ESCAPE_TUNNEL_SNAP_MAX = 16;
 
     /** Smallest and largest {@link #pingWheelSnapDistance} the slider offers. */
     public static final int PING_WHEEL_SNAP_MIN = 5;
@@ -414,6 +423,9 @@ public class TeamConfig {
         if (escapeTunnelClearBlocks < 5 || escapeTunnelClearBlocks > 100
                 || escapeTunnelClearBlocks % 5 != 0) {
             escapeTunnelClearBlocks = 20;
+        }
+        if (escapeTunnelSnapRange < ESCAPE_TUNNEL_SNAP_MIN || escapeTunnelSnapRange > ESCAPE_TUNNEL_SNAP_MAX) {
+            escapeTunnelSnapRange = 5;
         }
         // A blank or multi-character prefix would either swallow every message or never match, so
         // fall back rather than leave the user unable to chat normally. Whitespace is rejected for

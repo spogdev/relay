@@ -143,12 +143,16 @@ public class PingWheelGameTest implements FabricClientGameTest {
                     + px + " " + (y + 29) + " " + z + " minecraft:air");
             context.waitTicks(3);
             String snapped = context.computeOnClient(client -> String.valueOf(EscapeTunnels.snap(client.level,
-                    new net.minecraft.core.BlockPos(px + 1, y + 29, z), 20)));
+                    new net.minecraft.core.BlockPos(px + 1, y + 29, z), 20, 5)));
             check(snapped.equals(new net.minecraft.world.phys.Vec3(px + 0.5, y + 30, z + 0.5).toString()),
                     "a tunnel aimed beside the shaft snaps onto the block above it, got " + snapped);
             String tooDeep = context.computeOnClient(client -> String.valueOf(EscapeTunnels.snap(client.level,
-                    new net.minecraft.core.BlockPos(px + 1, y + 29, z), 30)));
+                    new net.minecraft.core.BlockPos(px + 1, y + 29, z), 30, 5)));
             check(tooDeep.equals("null"), "a shaft shallower than needed is not snapped to, got " + tooDeep);
+            String fromBottom = context.computeOnClient(client -> String.valueOf(EscapeTunnels.snap(client.level,
+                    new net.minecraft.core.BlockPos(px + 2, y + 6, z), 20, 5)));
+            check(fromBottom.equals(snapped), "aimed near the bottom of the shaft, it snaps to the top, got "
+                    + fromBottom);
             world.getServer().runCommand("fill " + (px - 1) + " " + (y + 4) + " " + (z - 1) + " "
                     + (px + 1) + " " + (y + 29) + " " + (z + 1) + " minecraft:air");
 

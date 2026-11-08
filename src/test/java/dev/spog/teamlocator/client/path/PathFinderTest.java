@@ -631,4 +631,111 @@ class PathFinderTest {
         assertTrue(search.path().stream().anyMatch(p -> p.x() == 4.5 && p.y() >= 3), "goes up the ladder");
         assertFalse(search.path().stream().anyMatch(PathFinder.Point::pearl));
     }
+
+    /** A chasm across the whole world from {@code x0} to {@code x1}, deeper than any safe fall. */
+    private static Grid chasm(Grid grid, int x0, int x1) {
+        for (int x = x0; x <= x1; x++) {
+            for (int z = -SIZE; z <= SIZE; z++) {
+                for (int y = -39; y <= 0; y++) {
+                    grid.set(x, y, z, Cell.AIR);
+                }
+            }
+        }
+        return grid;
+    }
+
+    /** Raises the ground a block from {@code x} on, across the whole world. */
+    private static Grid raised(Grid grid, int x) {
+        for (int bx = x; bx <= SIZE; bx++) {
+            for (int z = -SIZE; z <= SIZE; z++) {
+                grid.set(bx, 1, z, Cell.SOLID);
+            }
+        }
+        return grid;
+    }
+
+    private static List<PathFinder.Point> jumps(List<PathFinder.Point> path) {
+        return path.stream().filter(PathFinder.Point::jump).toList();
+    }
+
+    @Test
+    void jumpsAThreeBlockGapRatherThanPearlOverIt() {
+        PathFinder search = run(chasm(new Grid(), 3, 5), 0, 0, 10, 0);
+        assertEquals(PathFinder.State.FOUND, search.state());
+        List<PathFinder.Point> path = search.path();
+        assertEquals(0, pearls(path), () -> "no pearl over a gap that can be jumped, got " + path);
+        List<PathFinder.Point> jumped = jumps(path);
+        assertEquals(1, jumped.size(), () -> "one jump, got " + path);
+        assertEquals(6.5, jumped.get(0).x(), 1e-9, "from the near edge to the far one");
+        assertEquals(4.5, jumped.get(0).gapX(), 1e-9, "the top of the jump is over the middle of the gap");
+        assertEquals(2.0, jumped.get(0).gapY(), 1e-9, "a block above where they stand");
+    }
+
+    @Test
+    void jumpsATwoBlockGapUpABlock() {
+        Grid grid = raised(chasm(new Grid(), 3, 4), 5);
+        PathFinder search = run(grid, 0, 1, 0, 10, 2, 0, true);
+        assertEquals(PathFinder.State.FOUND, search.state());
+        List<PathFinder.Point> path = search.path();
+        assertEquals(0, pearls(path));
+        List<PathFinder.Point> jumped = jumps(path);
+        assertEquals(1, jumped.size(), () -> "one jump, got " + path);
+        assertEquals(5.5, jumped.get(0).x(), 1e-9);
+        assertEquals(2.0, jumped.get(0).y(), 1e-9, "landing on the higher side");
+    }
+
+    @Test
+    void jumpsDownAcrossAGap() {
+        Grid grid = chasm(new Grid(), 3, 5);
+        // The far side two blocks lower.
+        for (int x = 6; x <= SIZE; x++) {
+            for (int z = -SIZE; z <= SIZE; z++) {
+                grid.set(x, 0, z, Cell.AIR).set(x, -1, z, Cell.AIR);
+            }
+        }
+        PathFinder search = run(grid, 0, 1, 0, 10, -1, 0, true);
+        assertEquals(PathFinder.State.FOUND, search.state());
+        assertEquals(0, pearls(search.path()));
+        assertEquals(1, jumps(search.path()).size(), () -> "one jump, got " + search.path());
+    }
+
+    @Test
+    void doesNotJumpAGapTooWideToMakeReliably() {
+        Grid grid = chasm(new Grid(), 3, 6);
+        assertEquals(PathFinder.State.FAILED, run(grid, 0, 1, 0, 10, 1, 0, false).state(),
+                "four blocks is too far to jump, and with no pearls there is no way over");
+        List<PathFinder.Point> path = run(grid, 0, 0, 10, 0).path();
+        assertTrue(pearls(path) > 0, () -> "pearled instead, got " + path);
+        assertTrue(jumps(path).isEmpty());
+    }
+
+    @Test
+    void doesNotJumpThreeBlocksWhileGoingUpABlock() {
+        Grid grid = raised(chasm(new Grid(), 3, 5), 6);
+        PathFinder search = run(grid, 0, 1, 0, 10, 2, 0, false);
+        assertEquals(PathFinder.State.FAILED, search.state());
+    }
+
+    @Test
+    void aLowCeilingLeavesNoRoomToJump() {
+        Grid grid = chasm(new Grid(), 3, 5);
+        for (int x = 0; x <= 8; x++) {
+            for (int z = -SIZE; z <= SIZE; z++) {
+                grid.set(x, 3, z, Cell.SOLID);
+            }
+        }
+        PathFinder search = run(grid, 0, 1, 0, 10, 1, 0, false);
+        assertEquals(PathFinder.State.FAILED, search.state(), () -> "got " + search.path());
+    }
+
+    @Test
+    void walksRoundRatherThanJumpWhenThatIsJustAsQuick() {
+        // A one-block hole in the floor right in front, with ground either side of it.
+        Grid grid = new Grid();
+        for (int y = -39; y <= 0; y++) {
+            grid.set(3, y, 0, Cell.AIR);
+        }
+        List<PathFinder.Point> path = run(grid, 0, 0, 10, 0).path();
+        assertEquals(0, pearls(path));
+    }
 }

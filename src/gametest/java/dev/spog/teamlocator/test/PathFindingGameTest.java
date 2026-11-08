@@ -128,6 +128,31 @@ public class PathFindingGameTest implements FabricClientGameTest {
                     "the route throws a pearl across the gap, got " + thrown);
             context.takeScreenshot("path-long-throw");
 
+            // Two platforms in the air three blocks apart: a jump anyone would make, not a pearl.
+            cz = z + 210;
+            world.getServer().runCommand("tp @a " + x + " " + (y + 11) + " " + cz + " -90 20");
+            context.waitTicks(20);
+            world.getServer().runCommand("fill " + (x - 4) + " " + (y + 10) + " " + (cz - 3) + " "
+                    + (x + 2) + " " + (y + 10) + " " + (cz + 3) + " minecraft:stone");
+            world.getServer().runCommand("fill " + (x + 6) + " " + (y + 10) + " " + (cz - 3) + " "
+                    + (x + 12) + " " + (y + 10) + " " + (cz + 3) + " minecraft:stone");
+            world.getServer().runCommand("tp @a " + x + " " + (y + 11) + " " + cz + " -90 20");
+            report(context, x + 10, y + 11, cz);
+            // The route from the last check holds until the search from here finishes.
+            final int pz = cz;
+            for (int i = 0; i < 20; i++) {
+                List<PathFinder.Point> r = context.computeOnClient(client -> PathTracker.route(NOTCH));
+                if (r != null && Math.abs(r.get(0).z() - (pz + 0.5)) < 2) {
+                    break;
+                }
+                report(context, x + 10, y + 11, cz);
+            }
+            List<PathFinder.Point> parkour = context.computeOnClient(client -> PathTracker.route(NOTCH));
+            check(parkour != null && parkour.stream().noneMatch(PathFinder.Point::pearl)
+                            && parkour.stream().anyMatch(p -> p.jump() && p.x() >= x + 6),
+                    "the route jumps the three block gap rather than pearl it, got " + parkour);
+            context.takeScreenshot("path-parkour-jump");
+
             // A carpeted doorway across a floor of moss carpet: real carpets to walk over, not gaps.
             cz = z + 240;
             world.getServer().runCommand("fill " + (x + 5) + " " + y + " " + (cz - 20) + " "

@@ -60,14 +60,15 @@ public final class PathFinder {
     /**
      * A point on the route: the middle of a block, at the height the player stands. {@code pearl}
      * marks a point reached by pearling from the one before it rather than by walking, and the gap
-     * is then the middle of the hole the pearl goes through, or of its flight. {@code cost} is what
-     * getting here from the point before costs.
+     * is then the middle of the hole the pearl goes through, or of its flight. {@code jump} marks one
+     * reached by a running jump across a gap, and the gap is then the top of the jump. {@code cost}
+     * is what getting here from the point before costs.
      */
     public record Point(double x, double y, double z, boolean pearl,
-                        double gapX, double gapY, double gapZ, double cost) {
+                        double gapX, double gapY, double gapZ, double cost, boolean jump) {
         /** A point reached on foot, with no gap to go through. */
         public Point(double x, double y, double z, double cost) {
-            this(x, y, z, false, Double.NaN, Double.NaN, Double.NaN, cost);
+            this(x, y, z, false, Double.NaN, Double.NaN, Double.NaN, cost, false);
         }
     }
 
@@ -96,6 +97,13 @@ public final class PathFinder {
      * from one ledge to the next.
      */
     static final int CLIMB_HEIGHT = 28;
+    /**
+     * The widest gap, in blocks, a running jump is taken across on the level or going down. Wider
+     * jumps can be made, but not reliably enough to send someone over a drop.
+     */
+    static final int PARKOUR_GAP = 3;
+    /** The widest gap a running jump is taken across while also going up a block. */
+    static final int PARKOUR_GAP_UP = 2;
     /** How far onto the top of a wall, in blocks from its face, a climbing pearl may land. */
     static final int CLIMB_REACH = 3;
     /** Half the pearl's size, used to fit it through a gap. */
@@ -136,6 +144,13 @@ public final class PathFinder {
     private static final double FALL_DAMAGE = 0.5;
     private static final double SWIM = 2.0;
     private static final double CLIMB = 1.5;
+    /**
+     * A running jump across a gap, on top of the distance and the jump: a little for the risk, and a
+     * little more for each block wider. Far less than a pearl, which no one throws over a gap they
+     * could jump.
+     */
+    private static final double PARKOUR = 1.0;
+    private static final double PARKOUR_PER_BLOCK = 0.5;
     /**
      * Throwing, waiting for the pearl to land, the damage and the pearl itself, on top of the distance
      * it covers. Charged as walking that distance too, so a pearl never looks cheaper than a short way
@@ -195,7 +210,9 @@ public final class PathFinder {
         double cost = Double.POSITIVE_INFINITY;
         Node parent;
         boolean pearl;
-        /** For a node reached by pearl, the middle of the gap the pearl goes through. */
+        /** Reached by a running jump across a gap. */
+        boolean jump;
+        /** For a node reached by pearl, the middle of the gap the pearl goes through; by jump, its top. */
         double gapX;
         double gapY;
         double gapZ;
@@ -487,11 +504,78 @@ public final class PathFinder {
             }
         }
 
+        if (!swimming) {
+            for (int dir = 0; dir < 4; dir++) {
+                jumps(n, HORIZONTAL[dir][0], HORIZONTAL[dir][1]);
+            }
+        }
+
         // Open ground has nothing to throw a pearl over, which leaves most positions out, cheaply.
         if (!swimming && usePearls && n.strolls != ALL_WAYS) {
             double left = heuristic(n);
             open.add(new Open(n.cost + PEARL + weight * left, left, n, true));
         }
+    }
+
+    /**
+     * Links {@code n} to the places straight ahead a running jump reaches across a gap: up to
+     * {@link #PARKOUR_GAP} blocks of it on the level or landing up to {@link #SAFE_DROP} lower, or
+     * {@link #PARKOUR_GAP_UP} landing a block higher. Only where the block in front has no floor at
+     * the player's height, since anything else is walked.
+     */
+    private void jumps(Node n, int dx, int dz) {
+        double f = n.floor;
+        if (!Double.isNaN(floorNear(n.x + dx, n.y, n.z + dz, f))) {
+            return;
+        }
+        int axis = dx != 0 ? ALONG_X : ALONG_Z;
+        double top = f + JUMP_HEIGHT + PLAYER_HEIGHT;
+        if (!clear(n.x, n.z, f, top, ANY)) {
+            return;
+        }
+        for (int d = 2; d <= PARKOUR_GAP + 1; d++) {
+            // The block just jumped over has to be open all the way through the jump.
+            if (!clear(n.x + dx * (d - 1), n.z + dz * (d - 1), f, top, axis)) {
+                return;
+            }
+            int lx = n.x + dx * d;
+            int lz = n.z + dz * d;
+            for (int ty = n.y + 1; ty >= n.y - SAFE_DROP; ty--) {
+                double tf = floor(lx, ty, lz);
+                if (Double.isNaN(tf)) {
+                    if (ty <= n.y && top(terrain.cell(lx, ty, lz)) > STEP_HEIGHT + EPS) {
+                        break;
+                    }
+                    continue;
+                }
+                double rise = tf - f;
+                int gap = rise > STEP_HEIGHT + EPS ? PARKOUR_GAP_UP : PARKOUR_GAP;
+                if (rise > 1.0 + EPS || d - 1 > gap || terrain.cell(lx, ty, lz).water()
+                        || !clear(lx, lz, tf, Math.max(top, tf + PLAYER_HEIGHT), axis)) {
+                    break;
+                }
+                double cost = distance(d, 0, rise) + JUMP + PARKOUR + PARKOUR_PER_BLOCK * (d - 2);
+                Node to = relax(n, lx, ty, lz, tf, cost);
+                if (to != null) {
+                    to.jump = true;
+                    to.gapX = n.x + 0.5 + dx * d / 2.0;
+                    to.gapY = Math.max(f, tf) + 1.0;
+                    to.gapZ = n.z + 0.5 + dz * d / 2.0;
+                }
+                break;
+            }
+        }
+    }
+
+    /** The floor in this column within a step of {@code level}, or NaN if there is none. */
+    private double floorNear(int x, int y, int z, double level) {
+        for (int ty = y + 1; ty >= y - 1; ty--) {
+            double tf = floor(x, ty, z);
+            if (!Double.isNaN(tf) && Math.abs(tf - level) <= STEP_HEIGHT + EPS) {
+                return tf;
+            }
+        }
+        return Double.NaN;
     }
 
     /**
@@ -823,6 +907,7 @@ public final class PathFinder {
         to.cost = cost;
         to.parent = from;
         to.pearl = false;
+        to.jump = false;
         double left = heuristic(to);
         open.add(new Open(cost + weight * left, left, to, false));
         return to;
@@ -860,8 +945,8 @@ public final class PathFinder {
         List<Point> out = new ArrayList<>();
         for (Node n = end; n != null; n = n.parent) {
             double cost = n.parent == null ? 0 : n.cost - n.parent.cost;
-            out.add(n.pearl
-                    ? new Point(n.x + 0.5, n.floor, n.z + 0.5, true, n.gapX, n.gapY, n.gapZ, cost)
+            out.add(n.pearl || n.jump
+                    ? new Point(n.x + 0.5, n.floor, n.z + 0.5, n.pearl, n.gapX, n.gapY, n.gapZ, cost, n.jump)
                     : new Point(n.x + 0.5, n.floor, n.z + 0.5, cost));
         }
         Collections.reverse(out);

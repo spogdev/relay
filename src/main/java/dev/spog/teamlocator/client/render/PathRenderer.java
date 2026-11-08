@@ -90,6 +90,7 @@ public final class PathRenderer {
         if (mc.player == null || mc.world == null) {
             return;
         }
+        PathTracker.frame(mc);
         MatrixStack matrices = context.matrices();
         VertexConsumerProvider consumers = context.consumers();
         if (matrices == null || consumers == null) {
@@ -179,15 +180,18 @@ public final class PathRenderer {
             // piece is left out, which is what makes it read as dashed.
             Vec3d gap = new Vec3d(b.gapX(), b.gapY(), b.gapZ()).subtract(cam);
             Vec3d control = gap.multiply(2).subtract(from.add(to).multiply(0.5));
-            Vec3d prev = from;
-            for (int s = 1; s <= ARC_SEGMENTS; s++) {
+            List<Vec3d> arc = new ArrayList<>(ARC_SEGMENTS + 1);
+            for (int s = 0; s <= ARC_SEGMENTS; s++) {
                 double t = s / (double) ARC_SEGMENTS;
                 double u = 1 - t;
-                Vec3d p = from.multiply(u * u).add(control.multiply(2 * u * t)).add(to.multiply(t * t));
-                if (!dashed || s % 2 == 1) {
-                    ribbon(buffer, pose, prev, p, arcRgb);
+                arc.add(from.multiply(u * u).add(control.multiply(2 * u * t)).add(to.multiply(t * t)));
+            }
+            if (dashed) {
+                for (int s = 1; s <= ARC_SEGMENTS; s += 2) {
+                    ribbon(buffer, pose, arc.get(s - 1), arc.get(s), arcRgb);
                 }
-                prev = p;
+            } else {
+                strip(buffer, pose, arc, arcRgb);
             }
             // Where to stand and throw or jump from, and where you land.
             ring(buffer, pose, from, THROW_RING, arcRgb);

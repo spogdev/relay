@@ -88,6 +88,7 @@ class RelayRoutingTest {
         final List<List<String>> pingAcks = new ArrayList<>();
         final List<JsonObject> chatFrames = new ArrayList<>();
         final List<JsonObject> removalFrames = new ArrayList<>();
+        final List<JsonObject> mapPingFrames = new ArrayList<>();
         final List<JsonObject> waypointFrames = new ArrayList<>();
         private final Map<String, CountDownLatch> waiters = new ConcurrentHashMap<>();
 
@@ -123,6 +124,12 @@ class RelayRoutingTest {
                     send(GSON.toJson(resp));
                 }
                 case "auth-ok" -> authed.countDown();
+                case "map-ping-broadcast" -> {
+                    synchronized (mapPingFrames) {
+                        mapPingFrames.add(obj);
+                    }
+                    release("map-ping");
+                }
                 case "map-ping-removed" -> {
                     synchronized (removalFrames) {
                         removalFrames.add(obj);
@@ -339,6 +346,32 @@ class RelayRoutingTest {
             o.addProperty("dimension", dim);
             o.addProperty("color", color);
             send(GSON.toJson(o));
+        }
+
+        void sendMapPing(double x, double y, double z, String dim, String color, String kind) {
+            JsonObject o = new JsonObject();
+            o.addProperty("type", "map-ping");
+            o.addProperty("x", x);
+            o.addProperty("y", y);
+            o.addProperty("z", z);
+            o.addProperty("dimension", dim);
+            o.addProperty("color", color);
+            o.addProperty("kind", kind);
+            send(GSON.toJson(o));
+        }
+
+        void sendEscapeTunnelUsed(TestClient owner) {
+            JsonObject o = new JsonObject();
+            o.addProperty("type", "escape-tunnel-used");
+            o.addProperty("player", owner.uuid.toString());
+            send(GSON.toJson(o));
+        }
+
+        String lastMapPingKind() {
+            synchronized (mapPingFrames) {
+                JsonObject last = mapPingFrames.get(mapPingFrames.size() - 1);
+                return last.has("kind") ? last.get("kind").getAsString() : null;
+            }
         }
 
         void sendRemoveMapPing() {
@@ -861,6 +894,76 @@ class RelayRoutingTest {
                 "the sender is echoed too, so their own client agrees with the relay");
         assertFalse(carol.sawPingRemovalFor(alice),
                 "carol never saw the ping, so she is not told to drop one");
+    }
+
+    @Test
+    void mapPingsCarryAKnownKind() throws Exception {
+        TestClient alice = connect("alice", "play.example.net");
+        TestClient bob = connect("bob", "play.example.net");
+        alice.sendTrust("bob");
+        bob.sendTrust("alice");
+        settle();
+
+        CountDownLatch tunnel = bob.expect("map-ping");
+        alice.sendMapPing(1, 2, 3, "minecraft:overworld", "#404c65", "escape-tunnel");
+        assertTrue(tunnel.await(5, TimeUnit.SECONDS));
+        assertEquals("escape-tunnel", bob.lastMapPingKind());
+
+        CountDownLatch unknown = bob.expect("map-ping");
+        alice.sendMapPing(1, 2, 3, "minecraft:overworld", "#404c65", "something-new");
+        assertTrue(unknown.await(5, TimeUnit.SECONDS));
+        assertEquals("ping", bob.lastMapPingKind(), "an unknown kind goes out as a plain ping");
+
+        CountDownLatch old = bob.expect("map-ping");
+        alice.sendMapPing(1, 2, 3, "minecraft:overworld", "#404c65");
+        assertTrue(old.await(5, TimeUnit.SECONDS));
+        assertEquals("ping", bob.lastMapPingKind(), "an older client's ping is a plain ping");
+    }
+
+    @Test
+    void anEscapeTunnelGoesWhenSomeoneItWasSentToUsesIt() throws Exception {
+        TestClient alice = connect("alice", "play.example.net");
+        TestClient bob = connect("bob", "play.example.net");
+        TestClient carol = connect("carol", "play.example.net");
+        alice.sendTrust("bob", "carol");
+        bob.sendTrust("alice");
+        carol.sendTrust(); // one-way, so the tunnel never reaches her
+        settle();
+
+        alice.sendMapPing(1, 2, 3, "minecraft:overworld", "#404c65", "escape-tunnel");
+        settle();
+
+        alice.sendEscapeTunnelUsed(alice);
+        carol.sendEscapeTunnelUsed(alice);
+        settle();
+        assertFalse(bob.sawPingRemovalFor(alice),
+                "neither its owner nor someone it was never sent to can use it up");
+
+        CountDownLatch removal = alice.expect("removal");
+        bob.sendEscapeTunnelUsed(alice);
+        assertTrue(removal.await(5, TimeUnit.SECONDS), "its owner is told it is gone");
+        settle();
+        assertTrue(bob.sawPingRemovalFor(alice));
+        assertFalse(carol.sawPingRemovalFor(alice));
+    }
+
+    @Test
+    void aPlainPingCannotBeUsedUpLikeATunnel() throws Exception {
+        TestClient alice = connect("alice", "play.example.net");
+        TestClient bob = connect("bob", "play.example.net");
+        alice.sendTrust("bob");
+        bob.sendTrust("alice");
+        settle();
+
+        alice.sendMapPing(1, 2, 3, "minecraft:overworld", "#404c65", "escape-tunnel");
+        settle();
+        // Replaced by a plain ping, which falling near must not clear.
+        alice.sendMapPing(1, 2, 3, "minecraft:overworld", "#404c65", "ping");
+        settle();
+        bob.sendEscapeTunnelUsed(alice);
+        settle();
+        assertFalse(bob.sawPingRemovalFor(alice));
+        assertFalse(alice.sawPingRemovalFor(alice));
     }
 
     @Test

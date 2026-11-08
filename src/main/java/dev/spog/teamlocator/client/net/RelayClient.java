@@ -8,6 +8,7 @@ import dev.spog.teamlocator.client.TeamLocatorClient;
 import dev.spog.teamlocator.client.ClientState;
 import dev.spog.teamlocator.client.PlayerNames;
 import dev.spog.teamlocator.client.PingPalette;
+import dev.spog.teamlocator.client.PingKind;
 import dev.spog.teamlocator.client.PingState;
 import dev.spog.teamlocator.client.RelayToasts;
 import dev.spog.teamlocator.client.TrackedPos;
@@ -462,7 +463,8 @@ public final class RelayClient {
      * account's own palette and applies any administrator override, so what teammates actually see
      * is decided there, not here.
      */
-    public void sendMapPing(double x, double y, double z, String dimension, String color) {
+    public void sendMapPing(double x, double y, double z, String dimension, String color,
+                            PingKind kind) {
         JsonObject o = new JsonObject();
         o.addProperty("type", "map-ping");
         o.addProperty("x", x);
@@ -470,6 +472,18 @@ public final class RelayClient {
         o.addProperty("z", z);
         o.addProperty("dimension", dimension);
         o.addProperty("color", color);
+        o.addProperty("kind", kind.wireId);
+        sendIfReady(o);
+    }
+
+    /**
+     * Tell the relay we just dropped down {@code owner}'s escape tunnel, so it goes for everyone
+     * who has it. The relay ignores this unless the tunnel was sent to us.
+     */
+    public void sendEscapeTunnelUsed(UUID owner) {
+        JsonObject o = new JsonObject();
+        o.addProperty("type", "escape-tunnel-used");
+        o.addProperty("player", owner.toString());
         sendIfReady(o);
     }
 
@@ -512,6 +526,17 @@ public final class RelayClient {
             if (muted(owner) || !mapPingAllowed(owner)) {
                 return;
             }
+            PingKind kind = PingKind.fromWire(obj.has("kind") ? obj.get("kind").getAsString() : null);
+            if (!obj.has("kind")) {
+                // A relay too old to carry the kind still echoes our own ping back to us. Keep the
+                // kind we placed rather than turning our own escape tunnel into a plain ping.
+                PingState.Ping placed = PingState.get(owner);
+                MinecraftClient mc = MinecraftClient.getInstance();
+                if (placed != null && mc.getSession() != null
+                        && owner.equals(mc.getSession().getUuidOrNull())) {
+                    kind = placed.kind();
+                }
+            }
             PingState.put(new PingState.Ping(
                     owner,
                     obj.get("x").getAsDouble(),
@@ -519,7 +544,8 @@ public final class RelayClient {
                     obj.get("z").getAsDouble(),
                     dim,
                     argbOf(color),
-                    System.currentTimeMillis()));
+                    System.currentTimeMillis(),
+                    kind));
             playMapPingSound(owner);
         } catch (RuntimeException e) {
             TeamLocatorConstants.LOGGER.debug("Bad map ping: {}", e.toString());

@@ -4,7 +4,6 @@ import dev.spog.teamlocator.TeamLocatorConstants;
 import dev.spog.teamlocator.client.PlayerNames;
 import dev.spog.teamlocator.client.PingState;
 import dev.spog.teamlocator.client.TeamLocatorClient;
-import dev.spog.spore.ui.widget.SporeSlider;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
 import net.fabricmc.fabric.api.client.rendering.v1.world.WorldRenderContext;
@@ -58,8 +57,6 @@ import java.util.List;
  */
 @Environment(EnvType.CLIENT)
 public final class PingRenderer {
-    private static final Identifier TEXTURE =
-            Identifier.of(TeamLocatorConstants.MOD_ID, "textures/ping.png");
     private static final Identifier RING =
             Identifier.of(TeamLocatorConstants.MOD_ID, "textures/ping_ring.png");
 
@@ -206,12 +203,7 @@ public final class PingRenderer {
         }
         // Latch the depth mode for this whole frame, so every layer a ping uses agrees.
         throughWalls = config.pingsThroughWalls;
-        // Infinite means "until replaced or disconnect": PingState drops a ping once it is older
-        // than the lifetime, so Long.MAX_VALUE is the natural encoding of never. Passing the -1
-        // sentinel through unscaled would make every ping instantly expired instead.
-        long lifetime = config.pingDisplaySeconds == SporeSlider.INFINITE
-                ? Long.MAX_VALUE
-                : config.pingDisplaySeconds * 1000L;
+        long lifetime = config.pingLifetimeMillis();
         Identifier viewerDim = mc.player.getEntityWorld().getRegistryKey().getValue();
         List<PingState.Ping> pings = PingState.visible(viewerDim, lifetime, config.mutedPingSet());
         // Forget latch state for pings that no longer exist, so the map can't grow unbounded.
@@ -342,7 +334,7 @@ public final class PingRenderer {
         renderRipple(consumers, pose, ping, r, g, b, alpha);
 
         // The pin itself, pulled toward the camera (PIN_Z is negative; the billboard faces down -Z).
-        VertexConsumer pin = consumers.getBuffer(markerLayer(TEXTURE));
+        VertexConsumer pin = consumers.getBuffer(markerLayer(ping.kind().texture));
         float half = 0.5f;
         vertex(pin, pose, -half, -half, PIN_Z, 0.0f, 1.0f, r, g, b, alpha);
         vertex(pin, pose, half, -half, PIN_Z, 1.0f, 1.0f, r, g, b, alpha);

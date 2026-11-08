@@ -23,6 +23,9 @@ import java.util.List;
 public class TestPlayerGameTest implements FabricClientGameTest {
     @Override
     public void runTest(ClientGameTestContext context) {
+        if (!Selected.run(TestPlayerGameTest.class)) {
+            return;
+        }
         int[] at;
         try (TestSingleplayerContext world = context.worldBuilder().create()) {
             context.waitTicks(20);

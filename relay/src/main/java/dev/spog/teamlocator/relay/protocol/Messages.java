@@ -309,6 +309,34 @@ public final class Messages {
         public double z;
         public String dimension;
         public String color;
+        /** {@link #KIND_PING} or {@link #KIND_ESCAPE_TUNNEL}; absent from older clients. */
+        public String kind;
+    }
+
+    /** An ordinary location ping: the only kind before the ping wheel. */
+    public static final String KIND_PING = "ping";
+
+    /**
+     * A ping marking a way out. It goes when it expires, like any other, or as soon as someone it
+     * was sent to (not its owner) drops down it -- see {@link EscapeTunnelUsed}.
+     */
+    public static final String KIND_ESCAPE_TUNNEL = "escape-tunnel";
+
+    /** The kind a ping is sent on as: a known one, else {@link #KIND_PING}. */
+    public static String pingKind(String requested) {
+        return KIND_ESCAPE_TUNNEL.equals(requested) ? KIND_ESCAPE_TUNNEL : KIND_PING;
+    }
+
+    /**
+     * "I just dropped down this player's escape tunnel." Sent by a client that received the
+     * tunnel, on falling 20 or more blocks within the 3x3 chunks around it. The relay only accepts
+     * it from someone the tunnel was actually sent to, then withdraws the tunnel for everyone who
+     * has it, exactly as if its owner had removed it.
+     */
+    public static final class EscapeTunnelUsed {
+        public String type = "escape-tunnel-used";
+        /** Whose tunnel. */
+        public String player;
     }
 
     /**
@@ -324,15 +352,23 @@ public final class Messages {
         public double z;
         public String dimension;
         public String color;
+        /** What kind of ping, always one the relay knows; older clients ignore it. */
+        public String kind;
 
         public MapPingBroadcast(String player, double x, double y, double z, String dimension,
                                 String color) {
+            this(player, x, y, z, dimension, color, KIND_PING);
+        }
+
+        public MapPingBroadcast(String player, double x, double y, double z, String dimension,
+                                String color, String kind) {
             this.player = player;
             this.x = x;
             this.y = y;
             this.z = z;
             this.dimension = dimension;
             this.color = color;
+            this.kind = kind;
         }
     }
 

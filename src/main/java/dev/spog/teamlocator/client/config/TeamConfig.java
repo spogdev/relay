@@ -144,6 +144,24 @@ public class TeamConfig {
      * affects what other players see.
      */
     public int mapPingCooldownSeconds = 0;
+    /**
+     * How far the mouse must move, in screen pixels, for the ping wheel to select the ping type it
+     * is moving towards. Lower is quicker to flick; higher is harder to pick by accident.
+     */
+    public int pingWheelSnapDistance = 40;
+
+    /** Smallest and largest {@link #pingWheelSnapDistance} the slider offers. */
+    public static final int PING_WHEEL_SNAP_MIN = 5;
+    public static final int PING_WHEEL_SNAP_MAX = 200;
+
+    /**
+     * How long this player sees a ping, in milliseconds. Infinite is {@link Long#MAX_VALUE}, since a
+     * ping goes once it is older than this; the -1 setting passed through as it is would expire
+     * every ping at once.
+     */
+    public long pingLifetimeMillis() {
+        return pingDisplaySeconds == SporeSlider.INFINITE ? Long.MAX_VALUE : pingDisplaySeconds * 1000L;
+    }
 
     /**
      * The relay every client connects to. Fixed rather than a setting: there is one relay, and a
@@ -367,6 +385,9 @@ public class TeamConfig {
         }
         // 0 means "no cooldown" and is the default, so the floor here is 0 rather than 1.
         if (mapPingCooldownSeconds < 0 || mapPingCooldownSeconds > 600) mapPingCooldownSeconds = 0;
+        if (pingWheelSnapDistance < PING_WHEEL_SNAP_MIN || pingWheelSnapDistance > PING_WHEEL_SNAP_MAX) {
+            pingWheelSnapDistance = 40;
+        }
         // A blank or multi-character prefix would either swallow every message or never match, so
         // fall back rather than leave the user unable to chat normally. Whitespace is rejected for
         // the same reason: a space prefix would capture ordinary sentences.

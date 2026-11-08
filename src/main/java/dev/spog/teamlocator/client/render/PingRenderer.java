@@ -14,7 +14,6 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.renderer.OrderedSubmitNodeCollector;
 import net.minecraft.client.renderer.SubmitNodeCollector;
-import dev.spog.spore.ui.widget.SporeSlider;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.phys.Vec3;
@@ -40,8 +39,6 @@ import java.util.List;
  */
 @Environment(EnvType.CLIENT)
 public final class PingRenderer {
-    private static final Identifier TEXTURE =
-            Identifier.fromNamespaceAndPath(TeamLocatorConstants.MOD_ID, "textures/ping.png");
     private static final Identifier RING =
             Identifier.fromNamespaceAndPath(TeamLocatorConstants.MOD_ID, "textures/ping_ring.png");
 
@@ -192,12 +189,7 @@ public final class PingRenderer {
             }
             // Latch the depth mode for this whole frame, so every layer a ping uses agrees.
             throughWalls = config.pingsThroughWalls;
-            // Infinite means "until replaced or disconnect": PingState drops a ping once it is older
-            // than the lifetime, so Long.MAX_VALUE is the natural encoding of never. Passing the -1
-            // sentinel through unscaled would make every ping instantly expired instead.
-            long lifetime = config.pingDisplaySeconds == SporeSlider.INFINITE
-                    ? Long.MAX_VALUE
-                    : config.pingDisplaySeconds * 1000L;
+            long lifetime = config.pingLifetimeMillis();
             List<PingState.Ping> pings = PingState.visible(
                     mc.player.level().dimension().identifier(), lifetime, config.mutedPingSet());
             // Forget latch state for pings that no longer exist, so the map can't grow unbounded.
@@ -324,7 +316,7 @@ public final class PingRenderer {
         // submitCustomGeometry hands back a VertexConsumer, so the vertices are unchanged -- only
         // how the buffer is obtained differs from the immediate-mode path.
         float half = 0.5f;
-        collector.submitCustomGeometry(matrices, markerLayer(TEXTURE), (p2, pin) -> {
+        collector.submitCustomGeometry(matrices, markerLayer(ping.kind().texture), (p2, pin) -> {
             vertex(pin, p2, -half, -half, PIN_Z, 0.0f, 1.0f, r, g, b, alpha);
             vertex(pin, p2, half, -half, PIN_Z, 1.0f, 1.0f, r, g, b, alpha);
             vertex(pin, p2, half, half, PIN_Z, 1.0f, 0.0f, r, g, b, alpha);

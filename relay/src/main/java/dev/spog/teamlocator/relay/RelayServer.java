@@ -165,11 +165,14 @@ public final class RelayServer extends WebSocketServer {
                 case "availability-response" -> handleAvailabilityResponse(session, obj);
                 case "map-ping" -> handleMapPing(session, obj);
                 case "remove-map-ping" -> router.removeMapPing(session);
+                case "escape-tunnel-used" -> router.useEscapeTunnel(session,
+                        UUID.fromString(obj.get("player").getAsString()));
                 case "chat" -> handleChat(session, obj);
                 case "share-waypoint" -> handleShareWaypoint(session, obj);
                 default -> LOG.debug("unknown message type {}", type);
             }
-        } catch (JsonParseException | IllegalStateException | NullPointerException
+        } catch (JsonParseException | IllegalStateException | IllegalArgumentException
+                 | NullPointerException
                  | UnsupportedOperationException e) {
             LOG.debug("malformed frame: {}", e.toString());
         }
@@ -294,8 +297,9 @@ public final class RelayServer extends WebSocketServer {
         String dimension = obj.has("dimension")
                 ? obj.get("dimension").getAsString() : "minecraft:overworld";
         String requested = obj.has("color") ? obj.get("color").getAsString() : null;
+        String kind = Messages.pingKind(obj.has("kind") ? obj.get("kind").getAsString() : null);
         router.broadcastMapPing(session, x, y, z, dimension, requested,
-                dashboard.pingColor(session.uuid()));
+                dashboard.pingColor(session.uuid()), kind);
     }
 
     /** Longest chat message the relay will relay; longer ones are truncated rather than rejected. */

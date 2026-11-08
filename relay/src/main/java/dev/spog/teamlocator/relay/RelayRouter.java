@@ -37,6 +37,12 @@ public final class RelayRouter {
     private final Map<UUID, Set<UUID>> alertsWith = new ConcurrentHashMap<>();
     /** player -> the senders that player has blocked (their pings are dropped). */
     private final Map<UUID, Set<UUID>> blockedBy = new ConcurrentHashMap<>();
+    /**
+     * owner -> the players their current escape tunnel was sent to. Only those may report using
+     * it. A player has one ping at a time, so a new ping of any kind, withdrawing it, or leaving
+     * the relay drops the entry.
+     */
+    private final Map<UUID, Set<UUID>> escapeTunnels = new ConcurrentHashMap<>();
 
     private final SessionRegistry registry;
 
@@ -60,6 +66,7 @@ public final class RelayRouter {
         sharesWith.remove(player);
         alertsWith.remove(player);
         blockedBy.remove(player);
+        escapeTunnels.remove(player);
     }
 
     /** True if {@code owner} shares their position with {@code viewer}. */
@@ -149,10 +156,18 @@ public final class RelayRouter {
      */
     public void broadcastMapPing(Session sender, double x, double y, double z, String dimension,
                                  String requestedColor, String overrideColor) {
+        broadcastMapPing(sender, x, y, z, dimension, requestedColor, overrideColor,
+                Messages.KIND_PING);
+    }
+
+    /** As above, for a ping of the given kind, already one of the known kinds. */
+    public void broadcastMapPing(Session sender, double x, double y, double z, String dimension,
+                                 String requestedColor, String overrideColor, String kind) {
         UUID senderId = sender.uuid();
         String color = resolvePingColor(senderId, requestedColor, overrideColor);
         Messages.MapPingBroadcast payload = new Messages.MapPingBroadcast(
-                senderId.toString(), x, y, z, dimension, color);
+                senderId.toString(), x, y, z, dimension, color, kind);
+        Set<UUID> receivers = ConcurrentHashMap.newKeySet();
 
         // Echo to the sender first. The client shows its own ping immediately on keypress so the
         // keybind feels responsive, but it derives that colour from its own palette and cannot know
@@ -174,6 +189,35 @@ public final class RelayRouter {
                 continue; // muted: their pings are suppressed along with their alerts
             }
             registry.send(viewer, payload);
+            receivers.add(viewerId);
+        }
+        if (Messages.KIND_ESCAPE_TUNNEL.equals(kind)) {
+            escapeTunnels.put(senderId, receivers);
+        } else {
+            escapeTunnels.remove(senderId);
+        }
+    }
+
+    /**
+     * Someone dropped down {@code owner}'s escape tunnel, so it is gone for everyone who has it.
+     *
+     * <p>Ignored unless the reporter is one of the players the tunnel was sent to, which also rules
+     * out the owner and anyone reporting a tunnel that has since been replaced or withdrawn. The
+     * relay cannot check the fall itself, so a receiver can clear a tunnel early; they could equally
+     * just ignore it, and the owner can place another.
+     */
+    public void useEscapeTunnel(Session reporter, UUID owner) {
+        Set<UUID> receivers = escapeTunnels.get(owner);
+        if (receivers == null || !receivers.contains(reporter.uuid())
+                || !escapeTunnels.remove(owner, receivers)) {
+            return;
+        }
+        Messages.MapPingRemoved payload = new Messages.MapPingRemoved(owner.toString());
+        for (Session session : registry.allSessions()) {
+            UUID id = session.uuid();
+            if (id != null && (id.equals(owner) || receivers.contains(id))) {
+                registry.send(session, payload);
+            }
         }
     }
 
@@ -253,6 +297,7 @@ public final class RelayRouter {
      */
     public void removeMapPing(Session sender) {
         UUID senderId = sender.uuid();
+        escapeTunnels.remove(senderId);
         Messages.MapPingRemoved payload = new Messages.MapPingRemoved(senderId.toString());
         registry.send(sender, payload);
         for (Session viewer : registry.sessionsInScope(sender.scope())) {

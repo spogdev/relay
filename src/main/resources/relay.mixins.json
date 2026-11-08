@@ -15,7 +15,8 @@
     "client.LanguageManagerMixin",
     "client.KeybindContentsMixin",
     "client.BiomeManagerAccessor",
-    "client.ConnectScreenMixin"
+    "client.ConnectScreenMixin",
+    "client.MouseHandlerMixin"
   ],
   "injectors": {
     "defaultRequire": 1

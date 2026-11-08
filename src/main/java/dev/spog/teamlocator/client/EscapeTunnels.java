@@ -24,8 +24,8 @@ import java.util.UUID;
 public final class EscapeTunnels {
     /** How many chunks from the tunnel's own chunk, in each direction, a fall still counts. */
     private static final int CHUNK_REACH = 1;
-    /** How far, in blocks either way, from where the player is looking a shaft is looked for. */
-    private static final int SNAP_REACH = 2;
+    /** The most blocks a shaft is followed up or down from where it is found. */
+    private static final int MAX_SHAFT = 512;
 
     /** The highest point of the current fall, or NaN when not falling. */
     private static double fallTop = Double.NaN;
@@ -66,16 +66,17 @@ public final class EscapeTunnels {
 
     /**
      * Where an escape tunnel aimed at {@code hit} goes when tunnel snapping is on: on the block
-     * above the nearest 1x1 shaft at least {@code depth} deep within a couple of blocks, or null if
-     * there is none.
+     * above the top of the nearest 1x1 shaft at least {@code depth} deep with a block of it within
+     * {@code range} blocks, or null if there is none. Aimed anywhere along the shaft, even near its
+     * bottom, it goes to the top.
      */
-    public static Vec3 snap(Level level, BlockPos hit, int depth) {
+    public static Vec3 snap(Level level, BlockPos hit, int depth, int range) {
         BlockPos.MutableBlockPos at = new BlockPos.MutableBlockPos();
         int[] shaft = findShaft((x, y, z) -> {
             at.set(x, y, z);
             return level.isLoaded(at) && level.getBlockState(at).getCollisionShape(level, at).isEmpty()
                     && level.getFluidState(at).isEmpty();
-        }, hit.getX(), hit.getY(), hit.getZ(), depth, SNAP_REACH);
+        }, hit.getX(), hit.getY(), hit.getZ(), depth, range);
         return shaft == null ? null : new Vec3(shaft[0] + 0.5, shaft[1] + 1.0, shaft[2] + 0.5);
     }
 
@@ -86,47 +87,51 @@ public final class EscapeTunnels {
     }
 
     /**
-     * The top block of the nearest 1x1 shaft within {@code reach} blocks across of {@code hx, hz}
-     * whose top is within {@code depth} blocks above or below {@code hy}: a column of at least
-     * {@code depth} open blocks with no open block beside any of them, under one that is not
-     * walled in like that. Nearest across first, then nearest in height. Null if there is none.
+     * The top block of the nearest 1x1 shaft with a block of it within {@code range} blocks of
+     * {@code hx, hy, hz}: a column of at least {@code depth} open blocks, none with an open block
+     * beside it. Null if there is none.
      */
-    static int[] findShaft(Open open, int hx, int hy, int hz, int depth, int reach) {
+    static int[] findShaft(Open open, int hx, int hy, int hz, int depth, int range) {
         int[] best = null;
-        int bestAcross = Integer.MAX_VALUE;
-        int bestUp = Integer.MAX_VALUE;
-        int low = hy - 2 * depth - 2;
-        int high = hy + depth + 2;
-        for (int x = hx - reach; x <= hx + reach; x++) {
-            for (int z = hz - reach; z <= hz + reach; z++) {
+        double bestDistance = Double.MAX_VALUE;
+        for (int x = hx - range; x <= hx + range; x++) {
+            for (int z = hz - range; z <= hz + range; z++) {
                 int across = (x - hx) * (x - hx) + (z - hz) * (z - hz);
-                if (across > bestAcross) {
+                if (across > range * range) {
                     continue;
                 }
-                // Up the column, counting walled-in open blocks; a run long enough, ending under a
-                // block that is not walled in, is a shaft whose top is the last block of the run.
-                int run = 0;
-                for (int y = low; y <= high + 1; y++) {
-                    boolean walled = y <= high && open.at(x, y, z) && !open.at(x + 1, y, z)
-                            && !open.at(x - 1, y, z) && !open.at(x, y, z + 1) && !open.at(x, y, z - 1);
-                    if (walled) {
-                        run++;
+                for (int y = hy - range; y <= hy + range; y++) {
+                    if (!walled(open, x, y, z)) {
                         continue;
                     }
-                    int top = y - 1;
-                    if (run >= depth && top - hy <= depth && hy - top <= depth) {
-                        int up = Math.abs(top - hy);
-                        if (across < bestAcross || up < bestUp) {
+                    // Part of a shaft: follow it to both ends.
+                    int top = y;
+                    while (top - y < MAX_SHAFT && walled(open, x, top + 1, z)) {
+                        top++;
+                    }
+                    int bottom = y;
+                    while (y - bottom < MAX_SHAFT && walled(open, x, bottom - 1, z)) {
+                        bottom--;
+                    }
+                    if (top - bottom + 1 >= depth) {
+                        int nearestY = Math.clamp(hy, bottom, top);
+                        double distance = Math.sqrt(across + (double) (hy - nearestY) * (hy - nearestY));
+                        if (distance <= range && distance < bestDistance) {
                             best = new int[] {x, top, z};
-                            bestAcross = across;
-                            bestUp = up;
+                            bestDistance = distance;
                         }
                     }
-                    run = 0;
+                    y = top; // the rest of this run is the same shaft
                 }
             }
         }
         return best;
+    }
+
+    /** An open block with no open block beside it: part of a 1x1 shaft. */
+    private static boolean walled(Open open, int x, int y, int z) {
+        return open.at(x, y, z) && !open.at(x + 1, y, z) && !open.at(x - 1, y, z)
+                && !open.at(x, y, z + 1) && !open.at(x, y, z - 1);
     }
 
     /**

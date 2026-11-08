@@ -52,6 +52,7 @@ class EscapeTunnelsTest {
         assertEquals(2, shaft[0]);
         assertEquals(63, shaft[1], "its top block, just below the ground's surface");
         assertEquals(-1, shaft[2]);
+        assertEquals(39, shaft[3], "and its bottom block");
     }
 
     @Test

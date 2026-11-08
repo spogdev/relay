@@ -187,8 +187,8 @@ public final class PathFinder {
     private static final int ALL_WAYS = (1 << HORIZONTAL.length) - 1;
 
     private final Terrain terrain;
-    private final int maxNodes;
-    private final double weight;
+    private int maxNodes;
+    private double weight;
     private final boolean usePearls;
     private final int maxFall;
     private int flightsLeft = MAX_FLIGHTS;
@@ -364,6 +364,27 @@ public final class PathFinder {
     }
 
     /**
+     * Carries on a search that stopped at its limit of positions, with a new limit and weight and
+     * everything it has found so far. The route it ends up with is only as good as the highest
+     * weight it has run at.
+     */
+    public void resume(int maxNodes, double weight) {
+        this.maxNodes = maxNodes;
+        this.weight = weight;
+        List<Open> queued = new ArrayList<>(open);
+        open.clear();
+        for (Open o : queued) {
+            Node n = o.node();
+            if (o.pearls()) {
+                open.add(new Open(n.cost + PEARL + weight * o.left(), o.left(), n, true));
+            } else if (!n.closed) {
+                open.add(new Open(n.cost + weight * o.left(), o.left(), n, false));
+            }
+        }
+        state = State.RUNNING;
+    }
+
+    /**
      * Runs the search for up to {@code expansions} positions, a pearl's flight counting as one.
      *
      * @return the state afterwards; {@link State#RUNNING} means call again
@@ -531,14 +552,19 @@ public final class PathFinder {
      * Links {@code n} to the places straight ahead a running jump reaches across a gap: up to
      * {@link #PARKOUR_GAP} blocks of it on the level or landing up to {@link #SAFE_DROP} lower, or
      * {@link #PARKOUR_GAP_UP} landing a block higher, given {@link #JUMP_ROOM} above the way; with
-     * only room to stand, {@link #PARKOUR_GAP_LOW} and not up. Only where the block in front has no
-     * floor at the player's height, since anything else is walked.
+     * only room to stand, {@link #PARKOUR_GAP_LOW} and not up. Only over a real gap: ground in front
+     * at the player's height is walked, and from a dip in front, one a jump gets back out of, only
+     * what is too high to reach from the dip is worth jumping to. Rough ground is full of those, and
+     * looking for jumps from every step down of a hillside is most of what a jump search would cost.
      */
     private void jumps(Node n, int dx, int dz) {
         double f = n.floor;
-        if (!Double.isNaN(floorNear(n.x + dx, n.y, n.z + dz, f))) {
+        double ahead = floorAhead(n.x + dx, n.y, n.z + dz, f);
+        if (ahead >= f - STEP_HEIGHT - EPS) {
             return;
         }
+        boolean dip = !Double.isNaN(ahead);
+        double above = dip ? ahead + JUMP_HEIGHT : Double.NEGATIVE_INFINITY;
         int axis = dx != 0 ? ALONG_X : ALONG_Z;
         // Full room for the jump while it lasts, else only room to stand: a short hop.
         boolean room = true;
@@ -565,7 +591,7 @@ public final class PathFinder {
             }
             int lx = n.x + dx * d;
             int lz = n.z + dz * d;
-            for (int ty = n.y + 1; ty >= n.y - SAFE_DROP; ty--) {
+            for (int ty = n.y + 1; ty >= (dip ? n.y : n.y - SAFE_DROP); ty--) {
                 double tf = floor(lx, ty, lz);
                 if (Double.isNaN(tf)) {
                     if (ty <= n.y && top(terrain.cell(lx, ty, lz)) > STEP_HEIGHT + EPS) {
@@ -576,7 +602,8 @@ public final class PathFinder {
                 double rise = tf - f;
                 boolean up = rise > STEP_HEIGHT + EPS;
                 int gap = !room ? PARKOUR_GAP_LOW : up ? PARKOUR_GAP_UP : PARKOUR_GAP;
-                if (rise > 1.0 + EPS || (up && !room) || d - 1 > gap || terrain.cell(lx, ty, lz).water()
+                if (rise > 1.0 + EPS || tf <= above + EPS || (up && !room) || d - 1 > gap
+                        || terrain.cell(lx, ty, lz).water()
                         || !clear(lx, lz, tf, Math.max(top, tf + PLAYER_HEIGHT), axis)) {
                     break;
                 }
@@ -593,11 +620,15 @@ public final class PathFinder {
         }
     }
 
-    /** The floor in this column within a step of {@code level}, or NaN if there is none. */
-    private double floorNear(int x, int y, int z, double level) {
+    /**
+     * The dry floor in the next column that is walked to from {@code level}: within a step up, or low
+     * enough down that a jump gets back out of it. NaN if there is none, which makes it a gap.
+     */
+    private double floorAhead(int x, int y, int z, double level) {
         for (int ty = y + 1; ty >= y - 1; ty--) {
             double tf = floor(x, ty, z);
-            if (!Double.isNaN(tf) && Math.abs(tf - level) <= STEP_HEIGHT + EPS) {
+            if (!Double.isNaN(tf) && tf <= level + STEP_HEIGHT + EPS && tf >= level - JUMP_HEIGHT - EPS
+                    && !terrain.cell(x, ty, z).water()) {
                 return tf;
             }
         }

@@ -30,8 +30,9 @@ import java.util.UUID;
  * of it, at the place along the edge that leaves the shortest way on to them. Their walking about
  * changes little from so far off, so it is you getting nearer the end that carries the route on.
  *
- * <p>Runs on the client tick, within a time budget: searches are spread over as many ticks as they
- * need rather than holding up one.
+ * <p>Runs within a time budget for each tick, spent a little each frame: searches are spread over as
+ * many frames as they need rather than holding up one. A teammate with no route showing gets far
+ * more of it than keeping routes fresh does.
  *
  * <p>A route, once found, is kept until there is a better one. Nothing is thrown away because someone
  * moved: walking along it only trims it to start where you are, stepping off it searches only the way
@@ -53,6 +54,11 @@ public final class PathTracker {
     private static final long BUDGET_NANOS = 2_000_000L;
     /** The same while the Show Paths key is held: the routes are being looked at, so hurry. */
     private static final long HELD_BUDGET_NANOS = 8_000_000L;
+    /** The same while a teammate has no route to show at all. It is over as soon as they have one. */
+    private static final long URGENT_BUDGET_NANOS = 15_000_000L;
+    private static final long TICK_NANOS = 50_000_000L;
+    /** Less search time than this is not worth starting on in a frame. */
+    private static final long MIN_SLICE_NANOS = 250_000L;
     /** The furthest from the route, in blocks across, that a way back onto it is searched for. */
     private static final double REJOIN_RANGE = 16.0;
     /** How many points of the route are looked through for the one to rejoin it at. */
@@ -62,7 +68,7 @@ public final class PathTracker {
     /** The most positions a search for the way back looks at before a full search takes over. */
     private static final int REJOIN_NODES = 4_000;
     /** Positions expanded between checks of the time budget. */
-    private static final int BATCH = 128;
+    private static final int BATCH = 32;
     /** The most positions one search looks at before deciding there is no route. */
     private static final int MAX_NODES = 60_000;
     /** How far the first, quick search trusts the distance to the teammate; see PathFinder. */
@@ -160,6 +166,10 @@ public final class PathTracker {
     }
 
     private static final Map<UUID, Route> routes = new HashMap<>();
+    /** This tick's search time, and how much of it is still to be spent. */
+    private static long tickBudget;
+    private static long credit;
+    private static long lastFrame;
     private static ClientLevel terrainLevel;
     private static LevelTerrain terrain;
 
@@ -174,6 +184,7 @@ public final class PathTracker {
 
     public static void reset() {
         routes.clear();
+        credit = 0;
         terrainLevel = null;
         terrain = null;
     }
@@ -363,8 +374,17 @@ public final class PathTracker {
             r.failed = state == PathFinder.State.FAILED;
             if (r.failed && r.stage < LAST_STAGE) {
                 // Having looked everywhere it could, only a longer fall would change the answer.
-                r.stage = r.search.gaveUp() ? r.stage + 1 : LAST_STAGE;
-                startSearch(r, Kind.QUICK, r.searchFromX, r.searchFromY, r.searchFromZ, r.searchReach, r.searchPearls);
+                boolean gaveUp = r.search.gaveUp();
+                int from = r.stage;
+                r.stage = gaveUp ? r.stage + 1 : LAST_STAGE;
+                Stage next = QUICK_STAGES[r.stage];
+                if (gaveUp && next.maxFall() == QUICK_STAGES[from].maxFall()) {
+                    // The same kind of search, only less fussy: what it has found still holds.
+                    r.search.resume(next.nodes(), next.weight());
+                } else {
+                    startSearch(r, Kind.QUICK, r.searchFromX, r.searchFromY, r.searchFromZ, r.searchReach,
+                            r.searchPearls);
+                }
                 return;
             }
             if (r.failed) {
@@ -545,8 +565,39 @@ public final class PathTracker {
         }
         routes.keySet().retainAll(wanted);
 
-        long deadline = System.nanoTime()
-                + (TeamLocatorClient.showPathsHeld() ? HELD_BUDGET_NANOS : BUDGET_NANOS);
+        // What the frames since the last tick did not get to, as when there were few of them.
+        if (credit >= MIN_SLICE_NANOS) {
+            run(credit, player);
+        }
+        boolean urgent = false;
+        for (Route r : routes.values()) {
+            urgent |= r.search != null && (r.points == null || r.lost);
+        }
+        tickBudget = urgent ? URGENT_BUDGET_NANOS
+                : TeamLocatorClient.showPathsHeld() ? HELD_BUDGET_NANOS : BUDGET_NANOS;
+        credit = tickBudget;
+    }
+
+    /** Each frame: spends this frame's part of the tick's search time. */
+    public static void frame(Minecraft mc) {
+        long now = System.nanoTime();
+        long elapsed = Math.min(now - lastFrame, TICK_NANOS);
+        lastFrame = now;
+        if (credit < MIN_SLICE_NANOS || mc.player == null) {
+            return;
+        }
+        long slice = Math.max(MIN_SLICE_NANOS, tickBudget * elapsed / TICK_NANOS);
+        credit -= run(Math.min(slice, credit), mc.player);
+    }
+
+    /**
+     * Runs the searches under way for up to the time given.
+     *
+     * @return the time it took
+     */
+    private static long run(long nanos, LocalPlayer player) {
+        long start = System.nanoTime();
+        long deadline = start + nanos;
         boolean working = true;
         while (working && System.nanoTime() < deadline) {
             working = false;
@@ -569,5 +620,6 @@ public final class PathTracker {
                 }
             }
         }
+        return System.nanoTime() - start;
     }
 }

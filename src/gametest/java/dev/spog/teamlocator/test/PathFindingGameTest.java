@@ -157,6 +157,10 @@ public class PathFindingGameTest implements FabricClientGameTest {
                             && parkour.stream().anyMatch(p -> p.jump() && p.x() >= x + 6),
                     "the route jumps the four block gap rather than pearl it, got " + parkour);
             context.takeScreenshot("path-parkour-jump");
+            // From the side, where the shape of the arc shows.
+            world.getServer().runCommand("tp @a " + (x + 2.5) + " " + (y + 11) + " " + (cz + 3.5) + " -130 5");
+            context.waitTicks(5);
+            context.takeScreenshot("path-parkour-jump-side");
 
             // A carpeted doorway across a floor of moss carpet: real carpets to walk over, not gaps.
             cz = z + 240;

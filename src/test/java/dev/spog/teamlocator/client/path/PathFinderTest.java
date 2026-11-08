@@ -717,6 +717,49 @@ class PathFinderTest {
     }
 
     @Test
+    void walksThroughADipRatherThanJumpingIt() {
+        // Three blocks wide and one deep: down, across and a jump back out.
+        Grid grid = new Grid();
+        for (int x = 3; x <= 5; x++) {
+            for (int z = -SIZE; z <= SIZE; z++) {
+                grid.set(x, 0, z, Cell.AIR);
+            }
+        }
+        PathFinder search = run(grid, 0, 1, 0, 10, 1, 0, false);
+        assertEquals(PathFinder.State.FOUND, search.state());
+        assertTrue(jumps(search.path()).isEmpty(), () -> "no jump, got " + search.path());
+    }
+
+    @Test
+    void jumpsBetweenStonesAboveGroundTooLowToClimbBackFrom() {
+        // A step up onto a stone, then a two-block gap up to one too high to reach from the ground.
+        Grid grid = new Grid();
+        grid.set(3, 1, 0, Cell.SOLID).set(6, 1, 0, Cell.SOLID).set(6, 2, 0, Cell.SOLID);
+        PathFinder search = run(grid, 0, 1, 0, 6, 3, 0, false);
+        assertEquals(PathFinder.State.FOUND, search.state(), () -> "got " + search.path());
+        assertEquals(1, jumps(search.path()).size(), () -> "one jump, got " + search.path());
+    }
+
+    @Test
+    void aResumedSearchFindsTheRouteAndKeepsWhatItHad() {
+        Grid grid = chasm(new Grid(), 3, 5);
+        PathFinder search = new PathFinder(grid, -15, 1, 0, 15, 1, 0, 10, 1.0, false);
+        while (search.step(1000) == PathFinder.State.RUNNING) {
+            // up to its limit
+        }
+        assertEquals(PathFinder.State.FAILED, search.state());
+        assertTrue(search.gaveUp());
+        int had = search.visited();
+        search.resume(50_000, 2.0);
+        while (search.step(1000) == PathFinder.State.RUNNING) {
+            // to the end
+        }
+        assertEquals(PathFinder.State.FOUND, search.state());
+        assertEquals(1, jumps(search.path()).size(), () -> "one jump, got " + search.path());
+        assertTrue(search.visited() >= had);
+    }
+
+    @Test
     void jumpsAFourBlockGap() {
         PathFinder search = run(chasm(new Grid(), 3, 6), 0, 1, 0, 10, 1, 0, false);
         assertEquals(PathFinder.State.FOUND, search.state());

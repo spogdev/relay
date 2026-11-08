@@ -36,6 +36,9 @@ public class HudGameTest implements FabricClientGameTest {
 
     @Override
     public void runTest(ClientGameTestContext context) {
+        if (!Selected.run(HudGameTest.class)) {
+            return;
+        }
         try (TestSingleplayerContext world = context.worldBuilder().create()) {
             context.waitTicks(20);
 

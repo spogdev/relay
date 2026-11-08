@@ -57,6 +57,7 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
     public enum Tab implements SporeTab {
         GENERAL("relay.config.tab.general"),
         HUD("relay.config.tab.hud"),
+        PINGS("relay.config.tab.pings"),
         TOASTS("relay.config.tab.toasts"),
         INTEGRATIONS("relay.config.tab.integrations"),
         TRUST("relay.config.tab.trust");
@@ -244,57 +245,17 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
         switch (tab) {
             case GENERAL -> drawGeneral(body);
             case HUD -> drawHud(body);
+            case PINGS -> drawPings(body);
             case TOASTS -> drawToasts(body);
             case INTEGRATIONS -> drawIntegrations(body);
             case TRUST -> drawTrust(body);
         }
     }
 
-    // ------------------------------------------------------------- Toasts
+    // ------------------------------------------------------------- Pings
 
-    private void drawToasts(Body body) {
+    private void drawPings(Body body) {
         body.section(RelayLang.text("relay.config.section.general"));
-        body.toggle(RelayLang.text("relay.config.custom_toasts"), config.customToasts,
-                RelayLang.text("relay.config.custom_toasts.desc"), on -> {
-                    config.customToasts = on;
-                    config.save();
-                    // One in the new style, so the switch shows what it changed.
-                    RelayToasts.preview();
-                });
-
-        body.section(RelayLang.text("relay.config.section.shown_toasts"));
-        for (RelayToasts.Kind kind : RelayToasts.Kind.values()) {
-            body.toggle(RelayLang.text(kind.labelKey), RelayToasts.enabled(kind), null, on -> {
-                RelayToasts.setEnabled(kind, on);
-                config.save();
-            });
-        }
-    }
-
-    // ------------------------------------------------------------- General
-
-    private void drawGeneral(Body body) {
-        body.section(RelayLang.text("relay.config.section.sharing"));
-        body.toggle(RelayLang.text("relay.config.share_location"), config.globalShareEnabled,
-                RelayLang.text("relay.config.share_location.desc"), on -> {
-                    config.globalShareEnabled = on;
-                    config.save();
-                    TeamLocatorClient.syncToServer();
-                });
-        body.toggle(RelayLang.text("relay.config.share_armor"), config.shareArmor,
-                RelayLang.text("relay.config.share_armor.desc"), on -> {
-                    config.shareArmor = on;
-                    config.save();
-                    TeamLocatorClient.syncToServer();
-                });
-        body.toggle(RelayLang.text("relay.config.share_health"), config.shareHealth,
-                RelayLang.text("relay.config.share_health.desc"), on -> {
-                    config.shareHealth = on;
-                    config.save();
-                    TeamLocatorClient.syncToServer();
-                });
-
-        body.section(RelayLang.text("relay.config.section.map_pings"));
         body.toggle(RelayLang.text("relay.config.show_pings"), config.showPings, null, on -> {
             config.showPings = on;
             config.save();
@@ -349,6 +310,59 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
                     swatchY + SporeTheme.CONTROL_H - 1,
                     PingPalette.argb(palette.get(selected)));
         }
+
+        body.section(RelayLang.text("relay.config.section.ping_wheel"));
+        body.slider(RelayLang.text("relay.config.ping_wheel_snap"), config.pingWheelSnapDistance,
+                TeamConfig.PING_WHEEL_SNAP_MIN, TeamConfig.PING_WHEEL_SNAP_MAX, "px",
+                RelayLang.text("relay.config.ping_wheel_snap.desc"), true, value -> {
+                    config.pingWheelSnapDistance = value;
+                    config.save();
+                });
+    }
+
+    // ------------------------------------------------------------- Toasts
+
+    private void drawToasts(Body body) {
+        body.section(RelayLang.text("relay.config.section.general"));
+        body.toggle(RelayLang.text("relay.config.custom_toasts"), config.customToasts,
+                RelayLang.text("relay.config.custom_toasts.desc"), on -> {
+                    config.customToasts = on;
+                    config.save();
+                    // One in the new style, so the switch shows what it changed.
+                    RelayToasts.preview();
+                });
+
+        body.section(RelayLang.text("relay.config.section.shown_toasts"));
+        for (RelayToasts.Kind kind : RelayToasts.Kind.values()) {
+            body.toggle(RelayLang.text(kind.labelKey), RelayToasts.enabled(kind), null, on -> {
+                RelayToasts.setEnabled(kind, on);
+                config.save();
+            });
+        }
+    }
+
+    // ------------------------------------------------------------- General
+
+    private void drawGeneral(Body body) {
+        body.section(RelayLang.text("relay.config.section.sharing"));
+        body.toggle(RelayLang.text("relay.config.share_location"), config.globalShareEnabled,
+                RelayLang.text("relay.config.share_location.desc"), on -> {
+                    config.globalShareEnabled = on;
+                    config.save();
+                    TeamLocatorClient.syncToServer();
+                });
+        body.toggle(RelayLang.text("relay.config.share_armor"), config.shareArmor,
+                RelayLang.text("relay.config.share_armor.desc"), on -> {
+                    config.shareArmor = on;
+                    config.save();
+                    TeamLocatorClient.syncToServer();
+                });
+        body.toggle(RelayLang.text("relay.config.share_health"), config.shareHealth,
+                RelayLang.text("relay.config.share_health.desc"), on -> {
+                    config.shareHealth = on;
+                    config.save();
+                    TeamLocatorClient.syncToServer();
+                });
 
         body.section(RelayLang.text("relay.config.section.chat"));
         body.toggle(RelayLang.text("relay.config.chat_enabled"), config.chatEnabled,

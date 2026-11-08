@@ -153,6 +153,22 @@ public class PingWheelGameTest implements FabricClientGameTest {
                     new net.minecraft.core.BlockPos(px + 2, y + 6, z), 20, 5)));
             check(fromBottom.equals(snapped), "aimed near the bottom of the shaft, it snaps to the top, got "
                     + fromBottom);
+            // A teammate's tunnel on top of it lights the shaft up for a few seconds.
+            world.getServer().runCommand("tp @a " + (x + 0.5) + " " + y + " " + (z + 0.5) + " -90 -30");
+            context.waitTicks(3);
+            context.runOnClient(client -> PingState.put(new PingState.Ping(NOTCH, px + 0.5, y + 30,
+                    z + 0.5, client.level.dimension().identifier(), 0xFF40C0FF, System.currentTimeMillis(), PingKind.ESCAPE_TUNNEL)));
+            context.waitTicks(5);
+            String lit = context.computeOnClient(client -> java.util.Arrays.toString(
+                    dev.spog.teamlocator.client.render.TunnelHighlight.lit(PingState.get(NOTCH))));
+            check(lit.equals(java.util.Arrays.toString(new int[] {px, y + 29, z, y + 5})),
+                    "a new escape tunnel lights up the shaft under it, got " + lit);
+            context.takeScreenshot("escape-tunnel-shaft-lit");
+            context.waitTicks(70);
+            String out = context.computeOnClient(client -> java.util.Arrays.toString(
+                    dev.spog.teamlocator.client.render.TunnelHighlight.lit(PingState.get(NOTCH))));
+            check(out.equals("null"), "after a few seconds the shaft is no longer lit, got " + out);
+            context.runOnClient(client -> PingState.remove(NOTCH));
             // A second, shorter shaft with water at the bottom, as near: it wins over the dry one.
             world.getServer().runCommand("fill " + (px + 3) + " " + (y + 4) + " " + (z - 1) + " "
                     + (px + 5) + " " + (y + 29) + " " + (z + 1) + " minecraft:stone");

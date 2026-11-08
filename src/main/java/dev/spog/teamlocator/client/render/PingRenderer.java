@@ -190,6 +190,8 @@ public final class PingRenderer {
             if (matrices == null || consumers == null) {
                 return;
             }
+            // Under everything else: a freshly placed escape tunnel lights up its shaft.
+            TunnelHighlight.draw(mc, matrices, consumers, pings);
             Camera camera = mc.gameRenderer.getMainCamera();
             org.joml.Vector3fc fwd = camera.forwardVector();
             Vec3 look = new Vec3(fwd.x(), fwd.y(), fwd.z());

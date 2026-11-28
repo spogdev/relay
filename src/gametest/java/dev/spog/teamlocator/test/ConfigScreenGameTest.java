@@ -80,6 +80,23 @@ public class ConfigScreenGameTest implements FabricClientGameTest {
             context.takeScreenshot("relay-" + tab.name().toLowerCase(Locale.ROOT));
         }
 
+        // The pointer in the empty middle of a row, away from both label and control, so the
+        // screenshot shows the whole row lighting up rather than only the part under the cursor.
+        // Rows by y on the HUD tab: Position (hand-drawn), Alignment (dropdown), Grow Upward
+        // (switch); then Add Player on the Trust tab, which is hand-drawn too.
+        context.runOnClient(client -> screen.openTabForTest(TeamLocatorConfigScreen.Tab.HUD));
+        int[][] hoverRows = {{89, 0}, {138, 0}, {161, 0}, {92, 1}};
+        String[] hoverNames = {"position", "alignment", "grow-upward", "add-player"};
+        for (int i = 0; i < hoverRows.length; i++) {
+            if (hoverRows[i][1] == 1) {
+                context.runOnClient(client -> screen.openTabForTest(TeamLocatorConfigScreen.Tab.TRUST));
+            }
+            context.getInput().setCursorPos(400, hoverRows[i][0]);
+            context.waitTicks(5);
+            context.takeScreenshot("relay-hover-" + hoverNames[i]);
+        }
+        context.getInput().setCursorPos(0, 0);
+
         // A toast, once it has finished sliding in, for the screenshot.
         context.runOnClient(client -> SporeToast.show(Component.literal("Connection lost"),
                 Component.literal("Relay will keep trying to reconnect")));

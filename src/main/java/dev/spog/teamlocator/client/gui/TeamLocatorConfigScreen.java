@@ -301,8 +301,8 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
 
             // Back up over the row the dropdown just advanced past, so the swatch lands beside
             // the control rather than under the next row, then up one more pixel. It sits just
-            // past the dropdown's right edge.
-            int swatchX = body.controlX() + SporeTheme.CONTROL_W + 6;
+            // before the dropdown's left edge, since the dropdown ends at the panel's padding.
+            int swatchX = body.controlX() - 6 - 20;
             int swatchY = body.y() - (SporeTheme.ROW_HEIGHT + 2) - 5;
             body.graphics().fill(swatchX, swatchY, swatchX + 20, swatchY + SporeTheme.CONTROL_H,
                     0xFFFFFFFF);
@@ -605,8 +605,9 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
         body.textBox(RelayLang.text(labelKey), box, 70, RelayLang.text(labelKey + ".desc"));
 
         // Back up over the row the text box just advanced past, so the swatch
-        // lands beside it rather than under the next one.
-        int swatchX = body.controlX() + 78;
+        // lands beside it rather than under the next one. The box ends at the
+        // panel's padding, so the swatch sits on its left.
+        int swatchX = body.controlX(70) - 8 - 20;
         int swatchY = body.y() - SporeTheme.ROW_HEIGHT - 2 - 4;
         // Rounded like the text box it sits beside. The colour takes the same
         // radius as the white edge around it, not one less: the pixel of inset
@@ -781,7 +782,8 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
         body.graphics().drawText(body.font(), RelayLang.text("relay.config.add_player"),
                 body.x(), body.y(), SporeTheme.LABEL_COLOR, true);
 
-        int boxX = body.controlX();
+        // The box and the Add button end together at the panel's padding.
+        int boxX = body.controlX(130 + 5 + 65);
         int top = body.y() - 4;
         nameInput.place(body.graphics(), boxX, top, 130, body.viewTop(), body.viewBottom(),
                 nameInput.isFocused());

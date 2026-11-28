@@ -553,6 +553,7 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
      * so they end where every other control does.
      */
     private void drawPositionRow(Body body) {
+        body.hoverControlRow();
         body.graphics().text(body.font(), RelayLang.text("relay.config.hud_position"),
                 body.x(), body.y(), SporeTheme.LABEL_COLOR, false);
 
@@ -583,6 +584,7 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
 
     /** HUD scale, which runs 0.5..2.0 rather than over a list of steps. */
     private void drawScaleRow(Body body) {
+        body.hoverControlRow();
         body.graphics().text(body.font(), RelayLang.text("relay.config.hud_scale"),
                 body.x(), body.y(), SporeTheme.LABEL_COLOR, false);
 
@@ -672,9 +674,11 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
                 serverAvailable ? null : RelayLang.text("relay.config.no_server"));
         // Drawn here, not by the dropdown, which mutes its label while disabled: outside a server only
         // the control is unavailable, and the label should still match the Add Player row below it.
-        body.graphics().text(body.font(), RelayLang.text("relay.config.active_list"),
-                body.x(), body.y(), SporeTheme.LABEL_COLOR);
+        // After the dropdown, so the row's hover highlight it paints sits under the label too.
+        int activeListY = body.y();
         body.dropdown(Component.empty(), activeMode, config.activeMode, null);
+        body.graphics().text(body.font(), RelayLang.text("relay.config.active_list"),
+                body.x(), activeListY, SporeTheme.LABEL_COLOR);
 
         drawAddPlayerRow(body);
 
@@ -779,6 +783,7 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
 
     /** The name field and the Add button beside it. */
     private void drawAddPlayerRow(Body body) {
+        body.hoverControlRow();
         body.graphics().text(body.font(), RelayLang.text("relay.config.add_player"),
                 body.x(), body.y(), SporeTheme.LABEL_COLOR);
 

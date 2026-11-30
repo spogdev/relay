@@ -95,6 +95,19 @@ public class ConfigScreenGameTest implements FabricClientGameTest {
             context.waitTicks(5);
             context.takeScreenshot("relay-hover-" + hoverNames[i]);
         }
+
+        // The Alignment list open over the rows below it, with the pointer on the list: nothing
+        // under it may light up.
+        context.runOnClient(client -> screen.openTabForTest(TeamLocatorConfigScreen.Tab.HUD));
+        context.getInput().setCursorPos(750, 139);
+        context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
+        context.waitTicks(5);
+        context.getInput().setCursorPos(740, 172);
+        context.waitTicks(5);
+        context.takeScreenshot("relay-list-over-rows");
+        context.getInput().setCursorPos(750, 139);
+        context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
+        context.waitTicks(5);
         context.getInput().setCursorPos(0, 0);
 
         // A toast, once it has finished sliding in, for the screenshot.

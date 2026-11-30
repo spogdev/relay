@@ -98,7 +98,9 @@ public class ConfigScreenGameTest implements FabricClientGameTest {
 
         // The Alignment list open over the rows below it, with the pointer on the list: nothing
         // under it may light up.
+        // A frame first, so the dropdown has been laid out where the click lands.
         context.runOnClient(client -> screen.openTabForTest(TeamLocatorConfigScreen.Tab.HUD));
+        context.waitTicks(5);
         context.getInput().setCursorPos(750, 139);
         context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
         context.waitTicks(5);

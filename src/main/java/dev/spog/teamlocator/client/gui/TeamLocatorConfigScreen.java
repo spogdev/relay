@@ -555,7 +555,7 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
     private void drawPositionRow(Body body) {
         body.hoverControlRow();
         body.graphics().text(body.font(), RelayLang.text("relay.config.hud_position"),
-                body.x(), body.y(), SporeTheme.LABEL_COLOR, false);
+                body.x(), body.controlLabelY(), SporeTheme.LABEL_COLOR, false);
 
         int half = (SporeTheme.CONTROL_W - 6) / 2;
         int leftX = body.controlX();
@@ -576,9 +576,9 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
             config.save();
         });
 
-        body.tooltipFor(body.x(), body.y() - 2,
+        body.tooltipFor(body.x(), body.controlLabelY() - 2,
                 body.x() + body.font().width(RelayLang.text("relay.config.hud_position")),
-                body.y() + 10, RelayLang.text("relay.config.hud_position.desc"));
+                body.controlLabelY() + 10, RelayLang.text("relay.config.hud_position.desc"));
         body.advance(SporeTheme.ROW_HEIGHT + 2);
     }
 
@@ -586,7 +586,7 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
     private void drawScaleRow(Body body) {
         body.hoverControlRow();
         body.graphics().text(body.font(), RelayLang.text("relay.config.hud_scale"),
-                body.x(), body.y(), SporeTheme.LABEL_COLOR, false);
+                body.x(), body.controlLabelY(), SporeTheme.LABEL_COLOR, false);
 
         int barX = body.controlX();
         int top = body.y() - 4;
@@ -675,7 +675,7 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
         // Drawn here, not by the dropdown, which mutes its label while disabled: outside a server only
         // the control is unavailable, and the label should still match the Add Player row below it.
         // After the dropdown, so the row's hover highlight it paints sits under the label too.
-        int activeListY = body.y();
+        int activeListY = body.controlLabelY();
         body.dropdown(Component.empty(), activeMode, config.activeMode, null);
         body.graphics().text(body.font(), RelayLang.text("relay.config.active_list"),
                 body.x(), activeListY, SporeTheme.LABEL_COLOR);
@@ -711,11 +711,6 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
                 body.highlightRow();
             }
 
-            // The switches and the X sit a pixel higher than columnSwitch puts them, so they line
-            // up with the player's name. Stepped up and back rather than changed in columnSwitch,
-            // which is shared by every screen that draws a table.
-            body.advance(-1);
-
             // First, so its zone is registered before the switches': zones are matched in order,
             // and the Sharing switch's click area runs a few pixels into the X's.
             drawRemoveX(body, entry);
@@ -734,7 +729,6 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
                 config.save();
                 TeamLocatorClient.syncToServer();
             });
-            body.advance(1);
 
             drawFaceAndName(body, entry);
             body.advance(SporeTheme.ROW_HEIGHT);
@@ -751,8 +745,9 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
      */
     private void drawRemoveX(Body body, TrustEntry entry) {
         int cx = body.right() - REMOVE_INSET;
-        // Six below the text baseline puts the glyph's centre on the switches' centre line.
-        int cy = body.y() + 6;
+        // The glyph's centre is half a pixel above cy, which puts it on the switches' centre
+        // line: columnSwitch draws them at y - 2, twelve tall.
+        int cy = body.y() + 4;
         // The glyph spans cx - ARM to cx + ARM + 2, so its middle is cx + 1.
         int left = cx + 1 - REMOVE_HALF;
         int top = cy - REMOVE_HALF;
@@ -785,7 +780,7 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
     private void drawAddPlayerRow(Body body) {
         body.hoverControlRow();
         body.graphics().text(body.font(), RelayLang.text("relay.config.add_player"),
-                body.x(), body.y(), SporeTheme.LABEL_COLOR);
+                body.x(), body.controlLabelY(), SporeTheme.LABEL_COLOR);
 
         // The box and the Add button end together at the panel's padding.
         int boxX = body.controlX(130 + 5 + 65);
@@ -841,7 +836,8 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
         } else {
             skin = DefaultPlayerSkin.getDefaultSkin();
         }
-        PlayerFaceExtractor.extractRenderState(body.graphics(), skin, body.x(), body.y() - 2, 14);
+        // Centred on the switches' centre line, y + 3.5.
+        PlayerFaceExtractor.extractRenderState(body.graphics(), skin, body.x(), body.y() - 3, 14);
         body.graphics().text(body.font(), Component.literal(name),
                 body.x() + 20, body.y(), SporeTheme.TITLE_COLOR, false);
     }

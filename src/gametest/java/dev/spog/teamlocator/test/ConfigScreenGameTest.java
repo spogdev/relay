@@ -102,13 +102,13 @@ public class ConfigScreenGameTest implements FabricClientGameTest {
         context.runOnClient(client -> screen.openTabForTest(TeamLocatorConfigScreen.Tab.HUD));
         context.waitTicks(5);
         context.getInput().setCursorPos(750, 139);
-        context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
+        context.getInput().pressMouse(GLFW.GLFW_MOUSE_BUTTON_LEFT);
         context.waitTicks(5);
         context.getInput().setCursorPos(740, 172);
         context.waitTicks(5);
         context.takeScreenshot("relay-list-over-rows");
         context.getInput().setCursorPos(750, 139);
-        context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
+        context.getInput().pressMouse(GLFW.GLFW_MOUSE_BUTTON_LEFT);
         context.waitTicks(5);
         context.getInput().setCursorPos(0, 0);
 

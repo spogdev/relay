@@ -787,11 +787,6 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
         int top = body.y() - 4;
         nameInput.place(body.graphics(), boxX, top, 130, body.viewTop(), body.viewBottom(),
                 nameInput.isFocused());
-        // A pixel lower than place() centres it, which sits the text a half pixel high in the
-        // frame. Moves only the text: place() has already drawn the frame.
-        if (nameInput.widget().isVisible()) {
-            nameInput.widget().setY(nameInput.widget().getY() + 1);
-        }
         body.addZone(new dev.spog.spore.ui.screen.Zone(boxX, top, boxX + 130,
                 top + SporeTheme.CONTROL_H, () -> setFocused(nameInput.widget()),
                 StandardCursors.IBEAM));

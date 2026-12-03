@@ -105,9 +105,20 @@ public final class Groups {
         return invites;
     }
 
-    /** The members of {@code group} on its server right now. */
+    /**
+     * The members of {@code group} on its server right now. This player counts whenever they are
+     * on that server, without waiting for the relay to say so.
+     */
     public static Set<UUID> online(String group) {
-        return online.getOrDefault(group, Set.of());
+        Set<UUID> told = online.getOrDefault(group, Set.of());
+        Group g = groups.get(group);
+        UUID self = self();
+        if (g == null || self == null || told.contains(self) || !g.server.equals(TeamConfig.currentRelayScope())) {
+            return told;
+        }
+        Set<UUID> withSelf = new HashSet<>(told);
+        withSelf.add(self);
+        return withSelf;
     }
 
     /** The relay's last refusal as a language key, or null; reading it clears it. */

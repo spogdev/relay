@@ -143,6 +143,8 @@ final class Groups {
         byId.put(id, g);
         memberOf.computeIfAbsent(s.uuid(), k -> new HashSet<>()).add(id);
         changed(g);
+        // The owner is on the group's server, having made it there: say so now.
+        presenceChanged(g);
     }
 
     synchronized void rename(Session s, String groupId, String name) {

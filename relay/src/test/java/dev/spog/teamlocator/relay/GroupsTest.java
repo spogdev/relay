@@ -211,6 +211,16 @@ class GroupsTest {
     }
 
     @Test
+    void aNewGroupsOwnerIsOnlineInIt() throws Exception {
+        start();
+        Client alice = connect("alice");
+        alice.send("group-create", "name", "Base", "label", "");
+        String id = alice.latestGroup().get("id").getAsString();
+        assertNotNull(alice.await("group-presence", o -> o.get("group").getAsString().equals(id)
+                && o.getAsJsonArray("online").size() == 1), "the creator is online in their new group");
+    }
+
+    @Test
     void onlyTheOwnerMayRenameKickOrTransfer() throws Exception {
         start();
         Client alice = connect("alice");

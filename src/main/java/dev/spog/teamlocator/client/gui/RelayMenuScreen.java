@@ -152,6 +152,12 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
         return everyServer ? Integer.MAX_VALUE : POPUP_HEIGHT;
     }
 
+    /** Solid, so the world behind the popup does not show through its rows. */
+    @Override
+    protected int panelFill() {
+        return 0xFF12171E;
+    }
+
     @Override
     public boolean isPauseScreen() {
         return false;
@@ -167,11 +173,14 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
         settingsFor = group;
     }
 
-    /** Opens a group's right-click menu at this point, for the client gametest. */
-    public void openGroupMenuForTest(String group, int x, int y) {
-        menuX = x;
-        menuY = y;
-        openGroupMenu(Groups.get(group));
+    /** The group whose name is being edited, or null, for the client gametest. */
+    public String renamingForTest() {
+        return renaming;
+    }
+
+    /** Closes an open right-click menu, for the client gametest. */
+    public void closeMenuForTest() {
+        closeMenu();
     }
 
     /** Opens a member's right-click menu at this point, for the client gametest. */
@@ -342,11 +351,7 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
         SporeDraw.roundedPanel(gfx, left, top, right, bottom, SporeTheme.PANEL_RADIUS,
                 SporeTheme.CARD_FILL, SporeTheme.CARD_BORDER);
 
-        // The whole card answers a right click with the group's own menu; the member rows,
-        // registered after it, answer with theirs instead.
-        hits.add(new Hit(left, top, right, bottom, () -> openGroupMenu(g), null));
-
-        // ---- header: the name, and who is on
+        // ---- header: the name, the settings cog, and who is on
         int nameLeft = left + 6;
         int nameRight = left + Math.max(120, (right - left) / 2);
         int nameTop = top + 4;
@@ -356,15 +361,11 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
             body.addZone(new Zone(nameLeft, nameTop, nameRight, nameTop + SporeTheme.CONTROL_H,
                     () -> setFocused(renameBox.widget()), CursorTypes.IBEAM));
         } else {
-            SporeDraw.roundedPanel(gfx, nameLeft, nameTop, nameRight, nameTop + SporeTheme.CONTROL_H,
-                    SporeTheme.CONTROL_RADIUS, SporeTheme.CONTROL_FILL, SporeTheme.CONTROL_BORDER);
-            gfx.text(font, Component.literal(SporeDraw.trim(font, g.name, nameRight - nameLeft - 12)),
-                    nameLeft + 6, nameTop + 6, SporeTheme.TITLE_COLOR, false);
+            gfx.text(font, Component.literal(SporeDraw.trim(font, g.name, nameRight - nameLeft - 8)),
+                    nameLeft + 2, nameTop + 6, SporeTheme.TITLE_COLOR, false);
             if (owner) {
                 hits.add(new Hit(nameLeft, nameTop, nameRight, nameTop + SporeTheme.CONTROL_H,
-                        () -> openGroupMenu(g), () -> startRename(g)));
-                body.tooltipFor(nameLeft, nameTop, nameRight, nameTop + SporeTheme.CONTROL_H,
-                        RelayLang.text("relay.groups.rename.tooltip"));
+                        null, () -> startRename(g)));
             }
         }
 
@@ -383,6 +384,18 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
         SporeDraw.roundedFill(gfx, onlineLeft + 7, dotY, onlineLeft + 13, dotY + 6, 2,
                 onlineCount > 0 ? ONLINE_DOT : SporeTheme.MUTED_COLOR);
         gfx.text(font, onlineText, onlineLeft + 19, nameTop + 6, SporeTheme.LABEL_COLOR, false);
+
+        int cogLeft = onlineLeft - 4 - SporeTheme.CONTROL_H;
+        boolean cogHovered = SporeDraw.inside(body.mouseX(), body.mouseY(), cogLeft, nameTop,
+                SporeTheme.CONTROL_H, SporeTheme.CONTROL_H);
+        SporeDraw.roundedPanel(gfx, cogLeft, nameTop, cogLeft + SporeTheme.CONTROL_H,
+                nameTop + SporeTheme.CONTROL_H, SporeTheme.CONTROL_RADIUS,
+                cogHovered ? SporeTheme.BUTTON_FILL_HOVER : SporeTheme.CONTROL_FILL,
+                cogHovered ? SporeTheme.CONTROL_BORDER_ACTIVE : SporeTheme.CONTROL_BORDER);
+        drawCog(gfx, cogLeft + SporeTheme.CONTROL_H / 2, nameTop + SporeTheme.CONTROL_H / 2,
+                cogHovered ? SporeTheme.TITLE_COLOR : SporeTheme.LABEL_COLOR);
+        body.addZone(new Zone(cogLeft, nameTop, cogLeft + SporeTheme.CONTROL_H, nameTop + SporeTheme.CONTROL_H,
+                () -> settingsFor = g.id, CursorTypes.POINTING_HAND));
 
         // ---- the members, scrolling inside their own box, under their columns' names
         int boxLeft = left + 6;
@@ -439,6 +452,28 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
         }
 
         body.advance(bottom - top + CARD_GAP);
+    }
+
+    /**
+     * A settings cog centred on {@code cx, cy}: a ring with eight teeth and a hole, drawn a pixel
+     * at a time so it needs no texture.
+     */
+    private static void drawCog(GuiGraphicsExtractor gfx, int cx, int cy, int color) {
+        for (int dy = -6; dy <= 6; dy++) {
+            for (int dx = -6; dx <= 6; dx++) {
+                double x = dx;
+                double y = dy;
+                double r = Math.sqrt(x * x + y * y);
+                double a = Math.atan2(y, x);
+                // Eight teeth: within a narrow band of each eighth of a turn.
+                double toTooth = Math.abs(((a / (Math.PI / 4)) % 1 + 1) % 1 - 0.5);
+                boolean ring = r >= 2.2 && r <= 4.6;
+                boolean tooth = r > 4.6 && r <= 6.2 && toTooth > 0.28;
+                if (ring || tooth) {
+                    gfx.fill(cx + dx, cy + dy, cx + dx + 1, cy + dy + 1, color);
+                }
+            }
+        }
     }
 
     /** A column's name, centred over a switch drawn at {@code switchX}. */
@@ -521,14 +556,6 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
                     saveAndSync();
                 }, CursorTypes.POINTING_HAND));
             }
-            Component why = entry != null ? RelayLang.text("relay.groups.switch.trust_list")
-                    : null;
-            body.tooltipFor(muteX - 2, zoneTop, muteX + SporeSwitch.WIDTH + 2, zoneBottom,
-                    why != null ? why : RelayLang.text(prefs.muted ? "relay.groups.switch.group_muted"
-                            : "relay.groups.switch.mute"));
-            body.tooltipFor(sharingX - 2, zoneTop, sharingX + SporeSwitch.WIDTH + 2, zoneBottom,
-                    why != null ? why : RelayLang.text(g.sharing ? "relay.groups.switch.sharing"
-                            : "relay.groups.switch.sharing_off"));
         }
     }
 
@@ -578,23 +605,6 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
 
     // ---------------------------------------------------------------- menus
 
-    private void openGroupMenu(Group g) {
-        boolean owner = g.ownedBy(Groups.self());
-        boolean muted = config.prefs(g.id).muted;
-        List<MenuItem> items = new ArrayList<>();
-        if (owner) {
-            items.add(new MenuItem(RelayLang.text("relay.groups.menu.settings"), () -> settingsFor = g.id));
-            items.add(new MenuItem(RelayLang.text("relay.groups.menu.rename"), () -> startRename(g)));
-        }
-        items.add(new MenuItem(RelayLang.text(muted ? "relay.groups.menu.unmute" : "relay.groups.menu.mute"),
-                () -> toggleGroupMute(g)));
-        if (!owner) {
-            items.add(new MenuItem(RelayLang.text("relay.groups.menu.details"), () -> settingsFor = g.id));
-        }
-        items.add(new MenuItem(RelayLang.text("relay.groups.menu.leave"), true, () -> askToLeave(g)));
-        openMenu(menuX, menuY, items);
-    }
-
     private void openMemberMenu(Group g, Group.Member m, boolean owner) {
         UUID id = safe(m);
         List<MenuItem> items = new ArrayList<>();
@@ -622,6 +632,14 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
         }
         openMenu(menuX, menuY, items);
     }
+
+    /** When and where the last left click landed, to tell a double click ourselves. */
+    private long lastClickMillis;
+    private double lastClickX;
+    private double lastClickY;
+
+    /** How close together in time two clicks must be to count as a double click. */
+    private static final long DOUBLE_CLICK_MILLIS = 400;
 
     /** Where the right click that opens a menu landed. */
     private int menuX;
@@ -651,7 +669,13 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
         if (renaming != null && !renameBox.widget().isMouseOver(event.x(), event.y())) {
             finishRename(true);
         }
-        if (doubled) {
+        long now = net.minecraft.util.Util.getMillis();
+        boolean twice = doubled || (now - lastClickMillis <= DOUBLE_CLICK_MILLIS
+                && Math.abs(event.x() - lastClickX) <= 4 && Math.abs(event.y() - lastClickY) <= 4);
+        lastClickMillis = twice ? 0 : now;
+        lastClickX = event.x();
+        lastClickY = event.y();
+        if (twice) {
             for (int i = hits.size() - 1; i >= 0; i--) {
                 Hit hit = hits.get(i);
                 if (hit.contains(event.x(), event.y()) && hit.onDouble() != null) {
@@ -735,9 +759,9 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
         body.section(RelayLang.text("relay.groups.settings"),
                 owner ? null : RelayLang.text("relay.groups.settings.not_owner"));
         body.toggle(RelayLang.text("relay.groups.settings.sharing"), g.sharing, owner,
-                RelayLang.text("relay.groups.settings.sharing.desc"), on -> Groups.setSharing(g, on));
+                null, on -> Groups.setSharing(g, on));
         body.toggle(RelayLang.text("relay.groups.settings.locked"), g.locked, owner,
-                RelayLang.text("relay.groups.settings.locked.desc"), on -> Groups.setLocked(g, on));
+                null, on -> Groups.setLocked(g, on));
 
         if (owner) {
             body.section(RelayLang.text("relay.groups.invite"));

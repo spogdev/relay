@@ -64,13 +64,16 @@ public class GroupsGameTest implements FabricClientGameTest {
                     Groups.putForTest(crew, Set.of(self, NOTCH, JEB));
                     Groups.putForTest(group("b2", "Raid Team", scope, "Test Server", NOTCH, false,
                             member(self, client.getUser().getName()), member(NOTCH, "Notch"),
-                            member(JEB, "jeb_")), Set.of(self));
+                            member(JEB, "jeb_")), Set.of());
                     Groups.putForTest(group("c3", "Farmers", "5.6.7.8:25565", "Example SMP", ALEX, true,
                             member(self, client.getUser().getName()), member(ALEX, "Alex")), Set.of());
                     Groups.inviteForTest(new Groups.Invite("d4", "Builders", "Example SMP",
                             "5.6.7.8:25565", "Dinnerbone"));
 
                     check(Groups.here().size() == 2, "only this server's groups count here");
+                    check(Groups.online("b2").contains(self),
+                            "you are online in a group on the server you are on, before the relay says so");
+                    check(!Groups.online("c3").contains(self), "but not in one on another server");
 
                     // The trust groups give.
                     Set<UUID> sharing = config.effectiveSharingSet();
@@ -120,16 +123,24 @@ public class GroupsGameTest implements FabricClientGameTest {
                 context.runOnClient(client -> check(!menu.isPauseScreen(), "the popup does not pause"));
                 context.takeScreenshot("relay-groups-ingame");
 
+                // A double click on the name of a group you own starts renaming it.
+                context.getInput().setCursorPos(245, 191);
+                context.getInput().pressMouse(com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT);
+                context.getInput().pressMouse(com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT);
+                context.waitTicks(2);
+                context.runOnClient(client -> check("a1".equals(menu.renamingForTest()),
+                        "a double click on the name starts renaming, got " + menu.renamingForTest()));
+                context.takeScreenshot("relay-groups-renaming");
+                context.getInput().pressKey(com.mojang.blaze3d.platform.InputConstants.KEY_ESCAPE);
+                context.waitTicks(2);
+                context.runOnClient(client -> check(menu.renamingForTest() == null, "Escape stops renaming"));
+
                 context.runOnClient(client -> menu.openMemberMenuForTest("a1", "Dinnerbone", 330, 200));
                 context.waitTicks(2);
                 context.takeScreenshot("relay-groups-member-menu");
 
-                context.runOnClient(client -> menu.openGroupMenuForTest("a1", 300, 110));
-                context.waitTicks(2);
-                context.takeScreenshot("relay-groups-group-menu");
-
                 context.runOnClient(client -> {
-                    menu.openGroupMenuForTest("a1", 0, 0);
+                    menu.closeMenuForTest();
                     menu.askToLeaveForTest("a1");
                 });
                 context.waitTicks(2);

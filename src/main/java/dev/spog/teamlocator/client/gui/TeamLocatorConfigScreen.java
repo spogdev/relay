@@ -79,10 +79,11 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
     private final TeamConfig config;
 
     /**
-     * Where the remove X sits: its centre column, in from the body's right edge, which centres it
-     * between the Sharing switch and the card border.
+     * Where the remove X sits: its centre column, this far left of the Mute column, so its click
+     * area ends just short of that column's. Measured from the columns rather than the body's
+     * right edge, which the Sharing column now reaches and would draw over it.
      */
-    private static final int REMOVE_INSET = 20;
+    private static final int REMOVE_INSET = 10;
     /** Rows above and below the X's centre row; the glyph is 2 * ARM + 2 wide, 2 * ARM + 1 tall. */
     private static final int REMOVE_ARM = 5;
     /** Half the click area, a little larger than the glyph so it is not fiddly to hit. */
@@ -711,8 +712,7 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
                 body.highlightRow();
             }
 
-            // First, so its zone is registered before the switches': zones are matched in order,
-            // and the Sharing switch's click area runs a few pixels into the X's.
+            // Left of the switch columns, clear of their click areas.
             drawRemoveX(body, entry);
 
             // Each switch reads as its own column heading, so on means what the heading says.
@@ -744,7 +744,7 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
      * next draw, since zones fire from {@code mouseClicked} rather than from this pass.
      */
     private void drawRemoveX(Body body, TrustEntry entry) {
-        int cx = body.right() - REMOVE_INSET;
+        int cx = body.columnX(0, 2) - REMOVE_INSET;
         // The glyph's centre is half a pixel above cy, which puts it on the switches' centre
         // line: columnSwitch draws them at y - 2, twelve tall.
         int cy = body.y() + 4;

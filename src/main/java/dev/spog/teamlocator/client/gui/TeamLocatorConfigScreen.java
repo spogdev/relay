@@ -806,9 +806,14 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
         body.addZone(new dev.spog.spore.ui.screen.Zone(buttonX, top, buttonX + 65,
                 top + SporeTheme.CONTROL_H, this::addTypedPlayer));
 
+        // Between the label and the box, ending just short of the box: beside the button it ran off
+        // the right of the screen. Cut short rather than run into the label.
         if (addStatus != null) {
-            body.graphics().drawText(body.font(), addStatus, buttonX + 70, body.y(),
-                    addStatusColor, false);
+            int from = body.x() + body.font().getWidth(RelayLang.text("relay.config.add_player")) + 8;
+            int room = boxX - 6 - from;
+            String status = body.font().trimToWidth(addStatus.getString(), Math.max(room, 0));
+            body.graphics().drawText(body.font(), status, boxX - 6 - body.font().getWidth(status),
+                    body.controlLabelY(), addStatusColor, false);
         }
         body.advance(SporeTheme.ROW_HEIGHT + 8);
     }

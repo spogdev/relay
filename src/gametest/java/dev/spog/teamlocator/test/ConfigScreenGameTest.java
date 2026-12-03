@@ -96,6 +96,15 @@ public class ConfigScreenGameTest implements FabricClientGameTest {
             context.takeScreenshot("relay-hover-" + hoverNames[i]);
         }
 
+        // A name typed and Add pressed: the lookup's status shows left of the box, on screen.
+        context.getInput().setCursorPos(697, 92);
+        context.getInput().pressMouse(GLFW.GLFW_MOUSE_BUTTON_LEFT);
+        context.getInput().typeChars("NoSuchPlayerXyz");
+        context.getInput().setCursorPos(798, 92);
+        context.getInput().pressMouse(GLFW.GLFW_MOUSE_BUTTON_LEFT);
+        context.waitTicks(2);
+        context.takeScreenshot("relay-add-status");
+
         // The Alignment list open over the rows below it, with the pointer on the list: nothing
         // under it may light up.
         // A frame first, so the dropdown has been laid out where the click lands.

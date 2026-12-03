@@ -45,6 +45,7 @@ public final class RelayMain {
         }
 
         RelayServer server = new RelayServer(new InetSocketAddress(host, port));
+        server.storeGroupsIn(dataDir.resolve("groups.bin"));
         if (dashboardSecret == null || dashboardSecret.isBlank()) {
             LOG.warn("No dashboard secret set: the relay is open to everyone and has no moderation. "
                     + "Set RELAY_DASHBOARD_SECRET to the relay project's secret from the dashboard.");

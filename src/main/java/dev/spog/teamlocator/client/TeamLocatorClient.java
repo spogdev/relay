@@ -56,6 +56,7 @@ public class TeamLocatorClient implements ClientModInitializer {
     private static KeyMapping toggleTargetKey;
     private static KeyMapping mapPingKey;
     private static KeyMapping configKey;
+    private static KeyMapping groupsKey;
     private static KeyMapping hudToggleKey;
     private static KeyMapping inWorldIconsToggleKey;
     private static KeyMapping showPathsKey;
@@ -81,6 +82,8 @@ public class TeamLocatorClient implements ClientModInitializer {
                 "key.relay.toggle_target", InputConstants.Type.KEYBOARD, unbound, category));
         configKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
                 "key.relay.open_config", InputConstants.Type.KEYBOARD, unbound, category));
+        groupsKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+                "key.relay.open_groups", InputConstants.Type.KEYBOARD, unbound, category));
         hudToggleKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
                 "key.relay.toggle_hud", InputConstants.Type.KEYBOARD, unbound, category));
         inWorldIconsToggleKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
@@ -99,6 +102,7 @@ public class TeamLocatorClient implements ClientModInitializer {
         RelayWaypointCommand.register();
         RelayCommand.register();
         UpdateChecker.register();
+        dev.spog.teamlocator.client.gui.MultiplayerGroupsButton.register();
         TestPlayers.register();
         PingRenderer.register();
         dev.spog.teamlocator.client.render.PathRenderer.register();
@@ -155,6 +159,9 @@ public class TeamLocatorClient implements ClientModInitializer {
             EscapeTunnels.tick(client);
             while (configKey.consumeClick()) {
                 client.setScreenAndShow(new TeamLocatorConfigScreen(null, CONFIG));
+            }
+            while (groupsKey.consumeClick()) {
+                client.setScreenAndShow(dev.spog.teamlocator.client.gui.RelayMenuScreen.inGame());
             }
             while (hudToggleKey.consumeClick()) {
                 toggleHud();

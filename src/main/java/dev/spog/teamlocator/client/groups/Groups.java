@@ -1,0 +1,313 @@
+package dev.spog.teamlocator.client.groups;
+
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+import com.google.gson.JsonObject;
+import com.google.gson.reflect.TypeToken;
+import dev.spog.teamlocator.TeamLocatorConstants;
+import dev.spog.teamlocator.client.RelayToasts;
+import dev.spog.teamlocator.client.TeamLocatorClient;
+import dev.spog.teamlocator.client.config.TeamConfig;
+import net.fabricmc.api.EnvType;
+import net.fabricmc.api.Environment;
+import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.client.Minecraft;
+
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+
+/**
+ * The groups this player is in, their open invites, and who in each is online.
+ *
+ * <p>The groups themselves live on the relay. This keeps a copy, saved to
+ * {@code config/relay-groups.json}, so the lists show straight away and the relay only sends what
+ * changed: on connecting, the cached revisions go up in a {@code group-sync}, and only newer copies
+ * come back. Every later change arrives as it happens. Who is online is never cached, as it is out
+ * of date the moment it is written.
+ *
+ * <p>Frames arrive on the socket thread and are applied on the game thread, where the screens and
+ * the trust sets read them, so nothing here needs locking beyond the maps being concurrent.
+ */
+@Environment(EnvType.CLIENT)
+public final class Groups {
+    private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
+    private static final Path PATH = FabricLoader.getInstance().getConfigDir()
+            .resolve(TeamLocatorConstants.MOD_ID + "-groups.json");
+
+    /** One open invite: the group's id, name, server and owner. */
+    public record Invite(String group, String name, String label, String server, String from) {
+    }
+
+    private static final Map<String, Group> groups = new ConcurrentHashMap<>();
+    private static volatile List<Invite> invites = List.of();
+    private static final Map<String, Set<UUID>> online = new ConcurrentHashMap<>();
+    /** The last refusal from the relay, as a language key, for the Groups tab to show. */
+    private static volatile String lastError;
+
+    static {
+        load();
+    }
+
+    private Groups() {
+    }
+
+    // ---- reading ----
+
+    /** Every group this player is in, by name. */
+    public static List<Group> all() {
+        List<Group> list = new ArrayList<>(groups.values());
+        list.sort(Comparator.comparing((Group g) -> g.name == null ? "" : g.name,
+                String.CASE_INSENSITIVE_ORDER));
+        return list;
+    }
+
+    /** The groups belonging to the server this player is on, or none at the menu. */
+    public static List<Group> here() {
+        String scope = TeamConfig.currentRelayScope();
+        if (scope == null) {
+            return List.of();
+        }
+        List<Group> list = new ArrayList<>();
+        for (Group g : all()) {
+            if (scope.equals(g.server)) {
+                list.add(g);
+            }
+        }
+        return list;
+    }
+
+    /** Every group, by server: each server's heading to its groups, servers by heading. */
+    public static Map<String, List<Group>> byServer() {
+        Map<String, List<Group>> out = new LinkedHashMap<>();
+        List<Group> list = all();
+        list.sort(Comparator.comparing(Group::serverHeading, String.CASE_INSENSITIVE_ORDER));
+        for (Group g : list) {
+            out.computeIfAbsent(g.server, k -> new ArrayList<>()).add(g);
+        }
+        return out;
+    }
+
+    public static Group get(String id) {
+        return groups.get(id);
+    }
+
+    public static List<Invite> invites() {
+        return invites;
+    }
+
+    /** The members of {@code group} on its server right now. */
+    public static Set<UUID> online(String group) {
+        return online.getOrDefault(group, Set.of());
+    }
+
+    /** The relay's last refusal as a language key, or null; reading it clears it. */
+    public static String takeError() {
+        String e = lastError;
+        lastError = null;
+        return e;
+    }
+
+    public static UUID self() {
+        var user = Minecraft.getInstance().getUser();
+        return user != null ? user.getProfileId() : null;
+    }
+
+    // ---- requests ----
+
+    /** A new group on the server this player is on, named after its server-list entry. */
+    public static void create(String name) {
+        var data = Minecraft.getInstance().getCurrentServer();
+        String label = data != null ? (data.name != null && !data.name.isBlank() ? data.name : data.ip) : "";
+        send("group-create", "name", name, "label", label);
+    }
+
+    public static void rename(Group g, String name) {
+        send("group-rename", "group", g.id, "name", name);
+    }
+
+    public static void setSharing(Group g, boolean on) {
+        send("group-settings", "group", g.id, "sharing", on);
+    }
+
+    public static void setLocked(Group g, boolean on) {
+        send("group-settings", "group", g.id, "locked", on);
+    }
+
+    public static void invite(Group g, UUID player, String name) {
+        send("group-invite", "group", g.id, "player", player.toString(), "name", name);
+    }
+
+    public static void uninvite(Group g, UUID player) {
+        send("group-uninvite", "group", g.id, "player", player.toString());
+    }
+
+    public static void answer(Invite invite, boolean accept) {
+        send("group-answer", "group", invite.group(), "accept", accept);
+        // Gone from the list now, rather than when the relay's new one comes back.
+        List<Invite> rest = new ArrayList<>(invites);
+        rest.remove(invite);
+        invites = List.copyOf(rest);
+    }
+
+    public static void kick(Group g, UUID player) {
+        send("group-kick", "group", g.id, "player", player.toString());
+    }
+
+    public static void transfer(Group g, UUID player) {
+        send("group-transfer", "group", g.id, "player", player.toString());
+    }
+
+    public static void leave(Group g) {
+        send("group-leave", "group", g.id);
+    }
+
+    /** The cached revisions, sent once the relay has let us in. */
+    public static void sync() {
+        JsonObject known = new JsonObject();
+        groups.forEach((id, g) -> known.addProperty(id, g.rev));
+        JsonObject o = new JsonObject();
+        o.addProperty("type", "group-sync");
+        o.add("known", known);
+        TeamLocatorClient.RELAY.sendRaw(o);
+    }
+
+    private static void send(String type, Object... kv) {
+        JsonObject o = new JsonObject();
+        o.addProperty("type", type);
+        for (int i = 0; i < kv.length; i += 2) {
+            Object v = kv[i + 1];
+            if (v instanceof Boolean b) {
+                o.addProperty((String) kv[i], b);
+            } else {
+                o.addProperty((String) kv[i], String.valueOf(v));
+            }
+        }
+        if (!TeamLocatorClient.RELAY.isReady()) {
+            lastError = "relay.groups.error.offline";
+            return;
+        }
+        TeamLocatorClient.RELAY.sendRaw(o);
+    }
+
+    // ---- frames from the relay, on the socket thread ----
+
+    /** Takes a {@code group-*} frame; true if it was one. */
+    public static boolean handle(String type, JsonObject obj) {
+        switch (type) {
+            case "group-state" -> {
+                Group g = GSON.fromJson(obj.get("group"), Group.class);
+                onGame(() -> {
+                    groups.put(g.id, g);
+                    changed();
+                });
+            }
+            case "group-removed" -> {
+                String id = obj.get("group").getAsString();
+                onGame(() -> {
+                    groups.remove(id);
+                    online.remove(id);
+                    TeamLocatorClient.CONFIG.groupPrefs.remove(id);
+                    changed();
+                });
+            }
+            case "group-invites" -> {
+                List<Invite> list = GSON.fromJson(obj.get("invites"),
+                        new TypeToken<List<Invite>>() { }.getType());
+                onGame(() -> {
+                    Set<String> before = new HashSet<>();
+                    for (Invite i : invites) {
+                        before.add(i.group());
+                    }
+                    invites = list == null ? List.of() : List.copyOf(list);
+                    for (Invite i : invites) {
+                        if (!before.contains(i.group())) {
+                            RelayToasts.groupInvite(i.from(), i.name());
+                        }
+                    }
+                });
+            }
+            case "group-presence" -> {
+                String id = obj.get("group").getAsString();
+                Set<UUID> set = new HashSet<>();
+                for (var el : obj.getAsJsonArray("online")) {
+                    set.add(UUID.fromString(el.getAsString()));
+                }
+                onGame(() -> online.put(id, Set.copyOf(set)));
+            }
+            case "group-error" -> lastError = "relay.groups.error." + obj.get("reason").getAsString();
+            default -> {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static void onGame(Runnable r) {
+        Minecraft.getInstance().execute(r);
+    }
+
+    /** Members or settings moved: the trust sets change with them, and the cache is rewritten. */
+    private static void changed() {
+        TeamLocatorClient.syncToServer();
+        save();
+    }
+
+    // ---- cache ----
+
+    private static void load() {
+        try {
+            if (Files.exists(PATH)) {
+                List<Group> list = GSON.fromJson(Files.readString(PATH, StandardCharsets.UTF_8),
+                        new TypeToken<List<Group>>() { }.getType());
+                if (list != null) {
+                    for (Group g : list) {
+                        if (g != null && g.id != null) {
+                            groups.put(g.id, g);
+                        }
+                    }
+                }
+            }
+        } catch (Exception e) {
+            TeamLocatorConstants.LOGGER.warn("Could not read the group cache; the relay will resend it", e);
+        }
+    }
+
+    private static void save() {
+        try {
+            Files.createDirectories(PATH.getParent());
+            Files.writeString(PATH, GSON.toJson(new ArrayList<>(groups.values())), StandardCharsets.UTF_8);
+        } catch (Exception e) {
+            TeamLocatorConstants.LOGGER.warn("Could not save the group cache", e);
+        }
+    }
+
+    /** For tests: replace the cache. */
+    public static void putForTest(Group g, Set<UUID> onlineNow) {
+        groups.put(g.id, g);
+        online.put(g.id, onlineNow);
+    }
+
+    /** For tests: an invite as if the relay had sent it. */
+    public static void inviteForTest(Invite invite) {
+        List<Invite> list = new ArrayList<>(invites);
+        list.add(invite);
+        invites = List.copyOf(list);
+    }
+
+    /** For tests: forget everything. */
+    public static void clearForTest() {
+        groups.clear();
+        online.clear();
+        invites = List.of();
+    }
+}

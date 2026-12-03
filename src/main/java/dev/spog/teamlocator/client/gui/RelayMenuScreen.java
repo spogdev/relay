@@ -1,0 +1,839 @@
+package dev.spog.teamlocator.client.gui;
+
+import com.mojang.blaze3d.platform.InputConstants;
+import com.mojang.blaze3d.platform.cursor.CursorTypes;
+import dev.spog.spore.ui.screen.SporeConfigScreen;
+import dev.spog.spore.ui.screen.SporeTab;
+import dev.spog.spore.ui.screen.Zone;
+import dev.spog.spore.ui.theme.SporeDraw;
+import dev.spog.spore.ui.theme.SporeTheme;
+import dev.spog.spore.ui.widget.SporeSwitch;
+import dev.spog.spore.ui.widget.SporeTextBox;
+import dev.spog.teamlocator.client.RelayLang;
+import dev.spog.teamlocator.client.TeamLocatorClient;
+import dev.spog.teamlocator.client.config.TeamConfig;
+import dev.spog.teamlocator.client.config.TrustEntry;
+import dev.spog.teamlocator.client.groups.Group;
+import dev.spog.teamlocator.client.groups.Groups;
+import dev.spog.teamlocator.client.net.NameLookup;
+import net.fabricmc.api.EnvType;
+import net.fabricmc.api.Environment;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.client.multiplayer.PlayerInfo;
+import net.minecraft.network.chat.Component;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+
+/**
+ * The Relay menu: the trust list and the player's groups, in a popup over the game.
+ *
+ * <p>Opened in game from its keybind, where the Groups tab shows the groups of the server being
+ * played on, with a box to start a new one; and from the multiplayer screen, where it shows every
+ * group the player is in, under a heading per server.
+ *
+ * <p>Each group is a card: its name, how many members are on its server now, a scrolling list of
+ * members with Mute and Sharing switches, and Mute and Leave at its foot. Everything else -- the
+ * owner's settings, renaming, kicking, handing the group on -- is on a right-click menu, on the
+ * card or on a member; renaming is also a double click on the name.
+ */
+@Environment(EnvType.CLIENT)
+public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
+    public enum Tab implements SporeTab {
+        TRUST("relay.menu.tab.trust"),
+        GROUPS("relay.menu.tab.groups");
+
+        private final String key;
+
+        Tab(String key) {
+            this.key = key;
+        }
+
+        @Override
+        public String title() {
+            return RelayLang.text(key).getString();
+        }
+    }
+
+    private static final int POPUP_WIDTH = 460;
+    private static final int POPUP_HEIGHT = 330;
+
+    private static final int CARD_HEADER = 28;
+    /** The strip under the header naming the two switch columns. */
+    private static final int CARD_HEADINGS = 12;
+    private static final int MEMBER_ROW = 18;
+    private static final int VISIBLE_MEMBERS = 4;
+    private static final int CARD_FOOTER = 28;
+    private static final int CARD_GAP = 10;
+    private static final int ONLINE_DOT = 0xFF55E05A;
+
+    private final TeamConfig config;
+    /** Opened from the multiplayer screen: every group, under its server, and no new ones. */
+    private final boolean everyServer;
+    private final TrustListPanel trust;
+    private final SporeTextBox createName;
+    private final SporeTextBox inviteName;
+    private final SporeTextBox renameBox;
+
+    /** The group whose settings page is showing, or null for the cards. */
+    private String settingsFor;
+    /** The group whose name is being edited, or null. */
+    private String renaming;
+    /** How far each card's member list is scrolled, in pixels. */
+    private final Map<String, Integer> memberScroll = new HashMap<>();
+
+    /** What a right click or a double click does where, rebuilt each frame; latest drawn wins. */
+    private record Hit(int left, int top, int right, int bottom, Runnable onRight, Runnable onDouble) {
+        boolean contains(double x, double y) {
+            return x >= left && x < right && y >= top && y < bottom;
+        }
+    }
+
+    private final List<Hit> hits = new ArrayList<>();
+
+    /** A card's member list, for the scroll wheel. */
+    private record ListArea(String group, int left, int top, int right, int bottom, int max) {
+    }
+
+    private final List<ListArea> lists = new ArrayList<>();
+
+    /** The last thing to tell the player on the Groups tab, and its colour. */
+    private Component status;
+    private int statusColor;
+
+    public RelayMenuScreen(Screen parent, TeamConfig config, boolean everyServer, Tab initial) {
+        super(parent, RelayLang.text("relay.menu.title"), Tab.values(), initial);
+        this.config = config;
+        this.everyServer = everyServer;
+        var font = Minecraft.getInstance().font;
+        trust = new TrustListPanel(config, this::setFocused);
+        createName = new SporeTextBox(font, 130, RelayLang.text("relay.groups.new"), v -> {
+        });
+        createName.setMaxLength(24);
+        createName.setHint(RelayLang.text("relay.groups.new.hint"));
+        inviteName = new SporeTextBox(font, 130, RelayLang.text("relay.groups.invite"), v -> {
+        });
+        inviteName.setMaxLength(16);
+        inviteName.setHint(RelayLang.text("relay.config.add_player"));
+        renameBox = new SporeTextBox(font, 120, RelayLang.text("relay.groups.rename"), v -> {
+        });
+        renameBox.setMaxLength(24);
+    }
+
+    /** The in-game popup, opened by the keybind. */
+    public static RelayMenuScreen inGame() {
+        return new RelayMenuScreen(null, TeamLocatorClient.CONFIG, false, Tab.GROUPS);
+    }
+
+    @Override
+    protected void init() {
+        super.init();
+        register(trust.nameInput());
+        register(createName);
+        register(inviteName);
+        register(renameBox);
+    }
+
+    @Override
+    protected int maxPanelWidth() {
+        return everyServer ? Integer.MAX_VALUE : POPUP_WIDTH;
+    }
+
+    @Override
+    protected int maxPanelHeight() {
+        return everyServer ? Integer.MAX_VALUE : POPUP_HEIGHT;
+    }
+
+    @Override
+    public boolean isPauseScreen() {
+        return false;
+    }
+
+    /** Switches tabs from outside the screen, for the client gametest. */
+    public void openTabForTest(Tab tab) {
+        setActiveTab(tab);
+    }
+
+    /** Shows a group's settings page, for the client gametest. */
+    public void openSettingsForTest(String group) {
+        settingsFor = group;
+    }
+
+    /** Opens a group's right-click menu at this point, for the client gametest. */
+    public void openGroupMenuForTest(String group, int x, int y) {
+        menuX = x;
+        menuY = y;
+        openGroupMenu(Groups.get(group));
+    }
+
+    /** Opens a member's right-click menu at this point, for the client gametest. */
+    public void openMemberMenuForTest(String group, String member, int x, int y) {
+        Group g = Groups.get(group);
+        menuX = x;
+        menuY = y;
+        for (Group.Member m : g.members) {
+            if (member.equals(m.name)) {
+                openMemberMenu(g, m, g.ownedBy(Groups.self()));
+            }
+        }
+    }
+
+    /** Asks to leave a group, for the client gametest, which screenshots the question. */
+    public void askToLeaveForTest(String group) {
+        askToLeave(Groups.get(group));
+    }
+
+    @Override
+    protected void onTabChanged(Tab tab) {
+        settingsFor = null;
+        renaming = null;
+    }
+
+    @Override
+    protected void drawTab(Body body, Tab tab) {
+        hits.clear();
+        lists.clear();
+        switch (tab) {
+            case TRUST -> trust.draw(body);
+            case GROUPS -> {
+                String error = Groups.takeError();
+                if (error != null) {
+                    say(RelayLang.text(error), SporeTheme.DANGER_TEXT);
+                }
+                Group open = settingsFor != null ? Groups.get(settingsFor) : null;
+                if (open != null) {
+                    drawSettings(body, open);
+                } else {
+                    settingsFor = null;
+                    drawGroups(body);
+                }
+            }
+        }
+    }
+
+    private void say(Component text, int color) {
+        status = text;
+        statusColor = color;
+    }
+
+    // ------------------------------------------------------------ the cards
+
+    private void drawGroups(Body body) {
+        if (status != null) {
+            body.graphics().text(body.font(), status, body.x(), body.y(), statusColor, false);
+            body.advance(body.font().lineHeight + 8);
+        }
+        drawInvites(body);
+
+        if (everyServer) {
+            Map<String, List<Group>> byServer = Groups.byServer();
+            if (byServer.isEmpty()) {
+                body.section(RelayLang.text("relay.groups.section"));
+                body.label(RelayLang.text("relay.groups.none_anywhere"));
+                return;
+            }
+            byServer.forEach((server, groups) -> {
+                body.section(Component.literal(groups.get(0).serverHeading()),
+                        groups.get(0).serverHeading().equals(server) ? null : Component.literal(server));
+                for (Group g : groups) {
+                    drawCard(body, g);
+                }
+            });
+            return;
+        }
+
+        String scope = TeamConfig.currentRelayScope();
+        body.section(RelayLang.text("relay.groups.section.here"));
+        if (scope == null || "singleplayer".equals(scope)) {
+            body.label(RelayLang.text("relay.groups.no_server"));
+            return;
+        }
+        List<Group> here = Groups.here();
+        if (here.isEmpty()) {
+            body.label(RelayLang.text("relay.groups.none_here"));
+        }
+        for (Group g : here) {
+            drawCard(body, g);
+        }
+        drawCreateRow(body);
+    }
+
+    private void drawInvites(Body body) {
+        List<Groups.Invite> invites = Groups.invites();
+        if (invites.isEmpty()) {
+            return;
+        }
+        body.section(RelayLang.text("relay.groups.invites"));
+        for (Groups.Invite invite : invites) {
+            if (body.rowHovered()) {
+                body.highlightRow();
+            }
+            int end = body.x() + body.font().width(invite.name());
+            body.graphics().text(body.font(), Component.literal(invite.name()), body.x(), body.y(),
+                    SporeTheme.TITLE_COLOR, false);
+            String detail = RelayLang.text("relay.groups.invite.from", invite.from(),
+                    invite.label() == null || invite.label().isBlank() ? invite.server() : invite.label())
+                    .getString();
+            int room = body.controlX(60 + 5 + 60) - 8 - (end + 6);
+            body.graphics().text(body.font(), body.font().plainSubstrByWidth(detail, Math.max(room, 0)),
+                    end + 6, body.y(), SporeTheme.MUTED_COLOR, false);
+            int top = body.y() - 4;
+            int x = body.controlX(60 + 5 + 60);
+            TrustListPanel.drawButton(body, x, top, 60, RelayLang.text("relay.groups.invite.decline"), true,
+                    () -> Groups.answer(invite, false));
+            TrustListPanel.drawButton(body, x + 65, top, 60, RelayLang.text("relay.groups.invite.accept"),
+                    false, () -> Groups.answer(invite, true));
+            body.advance(SporeTheme.ROW_HEIGHT + 4);
+        }
+    }
+
+    private void drawCreateRow(Body body) {
+        body.advance(4);
+        body.hoverControlRow();
+        body.graphics().text(body.font(), RelayLang.text("relay.groups.new"), body.x(),
+                body.controlLabelY(), SporeTheme.LABEL_COLOR);
+        int boxX = body.controlX(130 + 5 + 65);
+        int top = body.y() - 4;
+        createName.place(body.graphics(), boxX, top, 130, body.viewTop(), body.viewBottom(),
+                createName.isFocused());
+        body.addZone(new Zone(boxX, top, boxX + 130, top + SporeTheme.CONTROL_H,
+                () -> setFocused(createName.widget()), CursorTypes.IBEAM));
+        TrustListPanel.drawButton(body, boxX + 135, top, 65, RelayLang.text("relay.groups.create"), false,
+                this::createGroup);
+        body.advance(SporeTheme.ROW_HEIGHT + 4);
+    }
+
+    private void createGroup() {
+        String name = createName.value().trim();
+        if (name.isEmpty()) {
+            setFocused(createName.widget());
+            return;
+        }
+        Groups.create(name);
+        createName.setValue("");
+        say(RelayLang.text("relay.groups.created", name), SporeTheme.MUTED_COLOR);
+    }
+
+    /** One group's card, at the body's current row. */
+    private void drawCard(Body body, Group g) {
+        GuiGraphicsExtractor gfx = body.graphics();
+        var font = body.font();
+        UUID self = Groups.self();
+        boolean owner = g.ownedBy(self);
+        TeamConfig.GroupPrefs prefs = config.prefs(g.id);
+        Set<UUID> online = Groups.online(g.id);
+        int mx = body.mouseX();
+        int my = body.mouseY();
+
+        int left = body.x();
+        int right = body.right() - SporeTheme.CARD_PADDING;
+        int top = body.y() - 4;
+        int listTop = top + CARD_HEADER + CARD_HEADINGS;
+        int listBottom = listTop + VISIBLE_MEMBERS * MEMBER_ROW + 4;
+        int bottom = listBottom + CARD_FOOTER;
+        SporeDraw.roundedPanel(gfx, left, top, right, bottom, SporeTheme.PANEL_RADIUS,
+                SporeTheme.CARD_FILL, SporeTheme.CARD_BORDER);
+
+        // The whole card answers a right click with the group's own menu; the member rows,
+        // registered after it, answer with theirs instead.
+        hits.add(new Hit(left, top, right, bottom, () -> openGroupMenu(g), null));
+
+        // ---- header: the name, and who is on
+        int nameLeft = left + 6;
+        int nameRight = left + Math.max(120, (right - left) / 2);
+        int nameTop = top + 4;
+        if (g.id.equals(renaming)) {
+            renameBox.place(gfx, nameLeft, nameTop, nameRight - nameLeft, body.viewTop(), body.viewBottom(),
+                    renameBox.isFocused());
+            body.addZone(new Zone(nameLeft, nameTop, nameRight, nameTop + SporeTheme.CONTROL_H,
+                    () -> setFocused(renameBox.widget()), CursorTypes.IBEAM));
+        } else {
+            SporeDraw.roundedPanel(gfx, nameLeft, nameTop, nameRight, nameTop + SporeTheme.CONTROL_H,
+                    SporeTheme.CONTROL_RADIUS, SporeTheme.CONTROL_FILL, SporeTheme.CONTROL_BORDER);
+            gfx.text(font, Component.literal(SporeDraw.trim(font, g.name, nameRight - nameLeft - 12)),
+                    nameLeft + 6, nameTop + 6, SporeTheme.TITLE_COLOR, false);
+            if (owner) {
+                hits.add(new Hit(nameLeft, nameTop, nameRight, nameTop + SporeTheme.CONTROL_H,
+                        () -> openGroupMenu(g), () -> startRename(g)));
+                body.tooltipFor(nameLeft, nameTop, nameRight, nameTop + SporeTheme.CONTROL_H,
+                        RelayLang.text("relay.groups.rename.tooltip"));
+            }
+        }
+
+        int onlineCount = 0;
+        for (Group.Member m : g.members) {
+            if (online.contains(safe(m))) {
+                onlineCount++;
+            }
+        }
+        Component onlineText = RelayLang.text("relay.groups.online", onlineCount);
+        int onlineWidth = font.width(onlineText) + 26;
+        int onlineLeft = right - 6 - onlineWidth;
+        SporeDraw.roundedPanel(gfx, onlineLeft, nameTop, right - 6, nameTop + SporeTheme.CONTROL_H,
+                SporeTheme.CONTROL_RADIUS, SporeTheme.CONTROL_FILL, SporeTheme.CONTROL_BORDER);
+        int dotY = nameTop + SporeTheme.CONTROL_H / 2 - 3;
+        SporeDraw.roundedFill(gfx, onlineLeft + 7, dotY, onlineLeft + 13, dotY + 6, 2,
+                onlineCount > 0 ? ONLINE_DOT : SporeTheme.MUTED_COLOR);
+        gfx.text(font, onlineText, onlineLeft + 19, nameTop + 6, SporeTheme.LABEL_COLOR, false);
+
+        // ---- the members, scrolling inside their own box, under their columns' names
+        int boxLeft = left + 6;
+        int boxRight = right - 6;
+        int sharingX = boxRight - 10 - SporeSwitch.WIDTH;
+        int muteX = sharingX - 14 - SporeSwitch.WIDTH;
+        int headingY = top + CARD_HEADER + 1;
+        heading(body, RelayLang.text("relay.config.column.alerts"), muteX, headingY);
+        heading(body, RelayLang.text("relay.config.column.visibility"), sharingX, headingY);
+        SporeDraw.roundedPanel(gfx, boxLeft, listTop, boxRight, listBottom, SporeTheme.CONTROL_RADIUS,
+                SporeTheme.CONTROL_FILL, SporeTheme.CONTROL_BORDER);
+        List<Group.Member> members = ordered(g, online);
+        int contentHeight = members.size() * MEMBER_ROW;
+        int viewHeight = listBottom - listTop - 4;
+        int max = Math.max(0, contentHeight - viewHeight);
+        int scroll = Math.clamp(memberScroll.getOrDefault(g.id, 0), 0, max);
+        memberScroll.put(g.id, scroll);
+        lists.add(new ListArea(g.id, boxLeft, listTop, boxRight, listBottom, max));
+
+        int clipTop = Math.max(listTop + 1, body.viewTop());
+        int clipBottom = Math.min(listBottom - 1, body.viewBottom());
+        if (clipBottom > clipTop) {
+            gfx.enableScissor(boxLeft + 1, clipTop, boxRight - 1, clipBottom);
+            for (int i = 0; i < members.size(); i++) {
+                Group.Member m = members.get(i);
+                int rowTop = listTop + 2 + i * MEMBER_ROW - scroll;
+                if (rowTop + MEMBER_ROW <= clipTop || rowTop >= clipBottom) {
+                    continue;
+                }
+                drawMember(body, g, prefs, m, online, rowTop, boxLeft, boxRight, muteX, sharingX,
+                        clipTop, clipBottom, owner);
+            }
+            gfx.disableScissor();
+        }
+        SporeDraw.scrollbar(gfx, boxRight - 4, listTop + 2, viewHeight, contentHeight, scroll);
+
+        // ---- the foot: the group's mute, and leaving
+        int footTop = listBottom + (CARD_FOOTER - SporeTheme.CONTROL_H) / 2;
+        int leaveX = right - 6 - 70;
+        TrustListPanel.drawButton(body, leaveX, footTop, 70, RelayLang.text("relay.groups.leave"), true,
+                () -> askToLeave(g));
+        int muteButtonX = leaveX - 5 - 60;
+        TrustListPanel.drawButton(body, muteButtonX, footTop, 60,
+                RelayLang.text(prefs.muted ? "relay.groups.unmute" : "relay.groups.mute"), false,
+                () -> toggleGroupMute(g));
+        Component note = owner ? RelayLang.text("relay.groups.you_own")
+                : (!g.sharing ? RelayLang.text("relay.groups.pings_only") : null);
+        if (prefs.muted) {
+            note = RelayLang.text("relay.groups.muted_note");
+        }
+        if (note != null) {
+            gfx.text(font, Component.literal(SporeDraw.trim(font, note.getString(), muteButtonX - left - 14)),
+                    left + 8, footTop + 6, SporeTheme.MUTED_COLOR, false);
+        }
+
+        body.advance(bottom - top + CARD_GAP);
+    }
+
+    /** A column's name, centred over a switch drawn at {@code switchX}. */
+    private static void heading(Body body, Component text, int switchX, int y) {
+        int w = body.font().width(text);
+        body.graphics().text(body.font(), text, switchX + (SporeSwitch.WIDTH - w) / 2, y,
+                SporeTheme.MUTED_COLOR, false);
+    }
+
+    /** Online first, then by name, so the list opens on who is there. */
+    private static List<Group.Member> ordered(Group g, Set<UUID> online) {
+        List<Group.Member> list = new ArrayList<>(g.members);
+        list.sort((a, b) -> {
+            boolean ao = online.contains(safe(a));
+            boolean bo = online.contains(safe(b));
+            if (ao != bo) {
+                return ao ? -1 : 1;
+            }
+            return String.CASE_INSENSITIVE_ORDER.compare(a.name == null ? "" : a.name,
+                    b.name == null ? "" : b.name);
+        });
+        return list;
+    }
+
+    private void drawMember(Body body, Group g, TeamConfig.GroupPrefs prefs, Group.Member m,
+                            Set<UUID> online, int rowTop, int boxLeft, int boxRight, int muteX,
+                            int sharingX, int clipTop, int clipBottom, boolean owner) {
+        GuiGraphicsExtractor gfx = body.graphics();
+        UUID id = safe(m);
+        UUID self = Groups.self();
+        boolean isSelf = id != null && id.equals(self);
+        int mx = body.mouseX();
+        int my = body.mouseY();
+        int textY = rowTop + (MEMBER_ROW - 8) / 2;
+        boolean inView = my >= clipTop && my < clipBottom;
+        boolean hovered = inView && SporeDraw.inside(mx, my, boxLeft + 1, rowTop, boxRight - boxLeft - 2, MEMBER_ROW);
+        if (hovered) {
+            gfx.fill(boxLeft + 1, rowTop, boxRight - 1, rowTop + MEMBER_ROW, SporeTheme.ROW_HOVER);
+        }
+        boolean on = online.contains(id);
+        int end = TrustListPanel.drawFaceAndName(gfx, body.font(), id, m.name, boxLeft + 6, textY,
+                on ? SporeTheme.TITLE_COLOR : SporeTheme.MUTED_COLOR);
+        String tag = isSelf ? "relay.groups.you" : (m.id.equals(g.owner) ? "relay.groups.owner" : null);
+        if (tag != null) {
+            gfx.text(body.font(), RelayLang.text(tag), end + 6, textY, SporeTheme.MUTED_COLOR, false);
+        }
+        int rowBottom = Math.min(rowTop + MEMBER_ROW, clipBottom);
+        int rowTopClipped = Math.max(rowTop, clipTop);
+        if (!isSelf && id != null) {
+            hits.add(new Hit(boxLeft + 1, rowTopClipped, boxRight - 1, rowBottom,
+                    () -> openMemberMenu(g, m, owner), null));
+        }
+        if (isSelf || id == null) {
+            return;
+        }
+
+        // The trust list decides for anyone it has an entry for, so its switches stand in here,
+        // greyed: changing them is done there.
+        TeamConfig.TrustList list = config.activeList();
+        TrustEntry entry = list != null ? TeamConfig.entryIn(list, id) : null;
+        boolean muted = entry != null ? entry.mutePings : prefs.muted || prefs.mutedMembers.contains(m.id);
+        boolean sharing = entry != null ? !entry.hidden : g.sharing && !prefs.hiddenMembers.contains(m.id);
+        boolean muteEnabled = entry == null && !prefs.muted;
+        boolean shareEnabled = entry == null && g.sharing;
+        int switchY = rowTop + (MEMBER_ROW - SporeSwitch.HEIGHT) / 2;
+        SporeSwitch.draw(gfx, muteX, switchY, muted, muteEnabled, inView ? mx : -1, my);
+        SporeSwitch.draw(gfx, sharingX, switchY, sharing, shareEnabled, inView ? mx : -1, my);
+        int zoneTop = Math.max(SporeSwitch.zoneTop(switchY), clipTop);
+        int zoneBottom = Math.min(SporeSwitch.zoneTop(switchY) + SporeSwitch.zoneHeight(), clipBottom);
+        if (zoneBottom > zoneTop) {
+            if (muteEnabled) {
+                body.addZone(new Zone(muteX, zoneTop, muteX + SporeSwitch.WIDTH, zoneBottom, () -> {
+                    flip(prefs.mutedMembers, m.id);
+                    saveAndSync();
+                }, CursorTypes.POINTING_HAND));
+            }
+            if (shareEnabled) {
+                body.addZone(new Zone(sharingX, zoneTop, sharingX + SporeSwitch.WIDTH, zoneBottom, () -> {
+                    flip(prefs.hiddenMembers, m.id);
+                    saveAndSync();
+                }, CursorTypes.POINTING_HAND));
+            }
+            Component why = entry != null ? RelayLang.text("relay.groups.switch.trust_list")
+                    : null;
+            body.tooltipFor(muteX - 2, zoneTop, muteX + SporeSwitch.WIDTH + 2, zoneBottom,
+                    why != null ? why : RelayLang.text(prefs.muted ? "relay.groups.switch.group_muted"
+                            : "relay.groups.switch.mute"));
+            body.tooltipFor(sharingX - 2, zoneTop, sharingX + SporeSwitch.WIDTH + 2, zoneBottom,
+                    why != null ? why : RelayLang.text(g.sharing ? "relay.groups.switch.sharing"
+                            : "relay.groups.switch.sharing_off"));
+        }
+    }
+
+    private static void flip(Set<String> set, String id) {
+        if (!set.remove(id)) {
+            set.add(id);
+        }
+    }
+
+    private void saveAndSync() {
+        config.save();
+        TeamLocatorClient.syncToServer();
+    }
+
+    private void toggleGroupMute(Group g) {
+        TeamConfig.GroupPrefs prefs = config.prefs(g.id);
+        prefs.muted = !prefs.muted;
+        saveAndSync();
+    }
+
+    private void askToLeave(Group g) {
+        boolean owner = g.ownedBy(Groups.self());
+        String key = g.members.size() <= 1 ? "relay.groups.leave.confirm_last"
+                : (owner ? "relay.groups.leave.confirm_owner" : "relay.groups.leave.confirm");
+        confirm(RelayLang.text(key, g.name), RelayLang.text("relay.groups.leave"), () -> {
+            Groups.leave(g);
+            settingsFor = null;
+        });
+    }
+
+    private void startRename(Group g) {
+        renaming = g.id;
+        renameBox.setValue(g.name);
+        setFocused(renameBox.widget());
+    }
+
+    private void finishRename(boolean keep) {
+        Group g = renaming != null ? Groups.get(renaming) : null;
+        String name = renameBox.value().trim();
+        if (keep && g != null && !name.isEmpty() && !name.equals(g.name)) {
+            Groups.rename(g, name);
+            g.name = name; // shown now; the relay's copy follows
+        }
+        renaming = null;
+        setFocused(null);
+    }
+
+    // ---------------------------------------------------------------- menus
+
+    private void openGroupMenu(Group g) {
+        boolean owner = g.ownedBy(Groups.self());
+        boolean muted = config.prefs(g.id).muted;
+        List<MenuItem> items = new ArrayList<>();
+        if (owner) {
+            items.add(new MenuItem(RelayLang.text("relay.groups.menu.settings"), () -> settingsFor = g.id));
+            items.add(new MenuItem(RelayLang.text("relay.groups.menu.rename"), () -> startRename(g)));
+        }
+        items.add(new MenuItem(RelayLang.text(muted ? "relay.groups.menu.unmute" : "relay.groups.menu.mute"),
+                () -> toggleGroupMute(g)));
+        if (!owner) {
+            items.add(new MenuItem(RelayLang.text("relay.groups.menu.details"), () -> settingsFor = g.id));
+        }
+        items.add(new MenuItem(RelayLang.text("relay.groups.menu.leave"), true, () -> askToLeave(g)));
+        openMenu(menuX, menuY, items);
+    }
+
+    private void openMemberMenu(Group g, Group.Member m, boolean owner) {
+        UUID id = safe(m);
+        List<MenuItem> items = new ArrayList<>();
+        TeamConfig.TrustList list = config.activeList();
+        if (list != null) {
+            if (TeamConfig.entryIn(list, id) == null) {
+                items.add(new MenuItem(RelayLang.text("relay.groups.menu.trust"), () -> {
+                    list.trusted.add(new TrustEntry(id, m.name));
+                    saveAndSync();
+                }));
+            } else {
+                items.add(new MenuItem(RelayLang.text("relay.groups.menu.untrust"), () -> {
+                    list.trusted.removeIf(e -> id.toString().equals(e.uuid));
+                    saveAndSync();
+                }));
+            }
+        }
+        if (owner) {
+            items.add(new MenuItem(RelayLang.text("relay.groups.menu.transfer"), () ->
+                    confirm(RelayLang.text("relay.groups.transfer.confirm", m.name, g.name),
+                            RelayLang.text("relay.groups.transfer"), () -> Groups.transfer(g, id))));
+            items.add(new MenuItem(RelayLang.text("relay.groups.menu.kick"), true, () ->
+                    confirm(RelayLang.text("relay.groups.kick.confirm", m.name, g.name),
+                            RelayLang.text("relay.groups.kick"), () -> Groups.kick(g, id))));
+        }
+        openMenu(menuX, menuY, items);
+    }
+
+    /** Where the right click that opens a menu landed. */
+    private int menuX;
+    private int menuY;
+
+    private boolean rightClick(double x, double y) {
+        for (int i = hits.size() - 1; i >= 0; i--) {
+            Hit hit = hits.get(i);
+            if (hit.contains(x, y) && hit.onRight() != null) {
+                menuX = (int) x;
+                menuY = (int) y;
+                hit.onRight().run();
+                return true;
+            }
+        }
+        return false;
+    }
+
+    @Override
+    protected boolean tabMouseClicked(Tab tab, MouseButtonEvent event, boolean doubled) {
+        if (tab != Tab.GROUPS) {
+            return false;
+        }
+        if (event.button() == InputConstants.MOUSE_BUTTON_RIGHT) {
+            return rightClick(event.x(), event.y());
+        }
+        if (renaming != null && !renameBox.widget().isMouseOver(event.x(), event.y())) {
+            finishRename(true);
+        }
+        if (doubled) {
+            for (int i = hits.size() - 1; i >= 0; i--) {
+                Hit hit = hits.get(i);
+                if (hit.contains(event.x(), event.y()) && hit.onDouble() != null) {
+                    hit.onDouble().run();
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    @Override
+    protected boolean tabMouseScrolled(Tab tab, double mouseX, double mouseY, double deltaY) {
+        if (tab != Tab.GROUPS) {
+            return false;
+        }
+        for (ListArea area : lists) {
+            if (mouseX >= area.left() && mouseX < area.right() && mouseY >= area.top()
+                    && mouseY < area.bottom() && area.max() > 0) {
+                int now = memberScroll.getOrDefault(area.group(), 0);
+                memberScroll.put(area.group(), Math.clamp(now - (int) (deltaY * MEMBER_ROW), 0, area.max()));
+                return true;
+            }
+        }
+        return false;
+    }
+
+    @Override
+    protected boolean tabKeyPressed(Tab tab, KeyEvent event) {
+        if (tab != Tab.GROUPS) {
+            return false;
+        }
+        if (renaming != null) {
+            if (event.isEscape()) {
+                finishRename(false);
+                return true;
+            }
+            if (event.isConfirmation()) {
+                finishRename(true);
+                return true;
+            }
+        }
+        if (event.isConfirmation()) {
+            if (createName.isFocused()) {
+                createGroup();
+                return true;
+            }
+            if (inviteName.isFocused() && settingsFor != null) {
+                Group g = Groups.get(settingsFor);
+                if (g != null) {
+                    invite(g);
+                }
+                return true;
+            }
+        }
+        if (event.isEscape() && settingsFor != null) {
+            settingsFor = null;
+            return true;
+        }
+        return false;
+    }
+
+    // -------------------------------------------------------- settings page
+
+    private void drawSettings(Body body, Group g) {
+        boolean owner = g.ownedBy(Groups.self());
+        int top = body.y() - 4;
+        TrustListPanel.drawButton(body, body.x(), top, 60, RelayLang.text("relay.groups.back"), false,
+                () -> settingsFor = null);
+        body.graphics().text(body.font(), Component.literal(g.name), body.x() + 70, body.y(),
+                SporeTheme.TITLE_COLOR, false);
+        body.graphics().text(body.font(), Component.literal(g.serverHeading()),
+                body.right() - SporeTheme.CARD_PADDING - body.font().width(g.serverHeading()), body.y(),
+                SporeTheme.MUTED_COLOR, false);
+        body.advance(SporeTheme.ROW_HEIGHT + 6);
+        if (status != null) {
+            body.graphics().text(body.font(), status, body.x(), body.y(), statusColor, false);
+            body.advance(body.font().lineHeight + 8);
+        }
+
+        body.section(RelayLang.text("relay.groups.settings"),
+                owner ? null : RelayLang.text("relay.groups.settings.not_owner"));
+        body.toggle(RelayLang.text("relay.groups.settings.sharing"), g.sharing, owner,
+                RelayLang.text("relay.groups.settings.sharing.desc"), on -> Groups.setSharing(g, on));
+        body.toggle(RelayLang.text("relay.groups.settings.locked"), g.locked, owner,
+                RelayLang.text("relay.groups.settings.locked.desc"), on -> Groups.setLocked(g, on));
+
+        if (owner) {
+            body.section(RelayLang.text("relay.groups.invite"));
+            body.hoverControlRow();
+            body.graphics().text(body.font(), RelayLang.text("relay.groups.invite.player"), body.x(),
+                    body.controlLabelY(), g.locked ? SporeTheme.MUTED_COLOR : SporeTheme.LABEL_COLOR);
+            int boxX = body.controlX(130 + 5 + 65);
+            int rowTop = body.y() - 4;
+            if (g.locked) {
+                body.graphics().text(body.font(), RelayLang.text("relay.groups.invite.locked"),
+                        boxX, body.controlLabelY(), SporeTheme.MUTED_COLOR, false);
+            } else {
+                inviteName.place(body.graphics(), boxX, rowTop, 130, body.viewTop(), body.viewBottom(),
+                        inviteName.isFocused());
+                body.addZone(new Zone(boxX, rowTop, boxX + 130, rowTop + SporeTheme.CONTROL_H,
+                        () -> setFocused(inviteName.widget()), CursorTypes.IBEAM));
+                TrustListPanel.drawButton(body, boxX + 135, rowTop, 65, RelayLang.text("relay.groups.invite.send"),
+                        false, () -> invite(g));
+            }
+            body.advance(SporeTheme.ROW_HEIGHT + 4);
+            for (Group.Member m : g.invited) {
+                UUID id = safe(m);
+                if (body.rowHovered()) {
+                    body.highlightRow();
+                }
+                int end = TrustListPanel.drawFaceAndName(body.graphics(), body.font(), id, m.name, body.x(),
+                        body.y(), SporeTheme.LABEL_COLOR);
+                body.graphics().text(body.font(), RelayLang.text("relay.groups.invited"), end + 6, body.y(),
+                        SporeTheme.MUTED_COLOR, false);
+                TrustListPanel.drawButton(body, body.controlX(70), body.y() - 4, 70,
+                        RelayLang.text("relay.groups.invite.cancel"), true, () -> Groups.uninvite(g, id));
+                body.advance(SporeTheme.ROW_HEIGHT);
+            }
+        }
+
+        body.section(RelayLang.text("relay.groups.members", g.members.size()),
+                owner ? RelayLang.text("relay.groups.members.hint") : null);
+        Set<UUID> online = Groups.online(g.id);
+        for (Group.Member m : ordered(g, online)) {
+            UUID id = safe(m);
+            if (body.rowHovered()) {
+                body.highlightRow();
+            }
+            boolean on = online.contains(id);
+            int end = TrustListPanel.drawFaceAndName(body.graphics(), body.font(), id, m.name, body.x(),
+                    body.y(), on ? SporeTheme.TITLE_COLOR : SporeTheme.MUTED_COLOR);
+            String tag = id != null && id.equals(Groups.self()) ? "relay.groups.you"
+                    : (m.id.equals(g.owner) ? "relay.groups.owner" : null);
+            if (tag != null) {
+                body.graphics().text(body.font(), RelayLang.text(tag), end + 6, body.y(),
+                        SporeTheme.MUTED_COLOR, false);
+            }
+            if (id != null && !id.equals(Groups.self())) {
+                hits.add(new Hit(body.x(), body.y() - 5, body.right() - SporeTheme.CARD_PADDING,
+                        body.y() + SporeTheme.ROW_HEIGHT - 5, () -> openMemberMenu(g, m, owner), null));
+            }
+            body.advance(SporeTheme.ROW_HEIGHT);
+        }
+        body.advance(6);
+        int leaveTop = body.y() - 4;
+        TrustListPanel.drawButton(body, body.controlX(90), leaveTop, 90, RelayLang.text("relay.groups.leave"),
+                true, () -> askToLeave(g));
+        body.advance(SporeTheme.ROW_HEIGHT);
+    }
+
+    private void invite(Group g) {
+        String typed = inviteName.value().trim();
+        if (typed.isEmpty()) {
+            setFocused(inviteName.widget());
+            return;
+        }
+        PlayerInfo listed = Minecraft.getInstance().getConnection() != null
+                ? Minecraft.getInstance().getConnection().getPlayerInfo(typed) : null;
+        if (listed != null) {
+            Groups.invite(g, listed.getProfile().id(), listed.getProfile().name());
+            inviteName.setValue("");
+            say(RelayLang.text("relay.groups.invite.sent", listed.getProfile().name()), SporeTheme.MUTED_COLOR);
+            return;
+        }
+        say(RelayLang.text("relay.config.lookup_pending", typed), SporeTheme.MUTED_COLOR);
+        NameLookup.resolve(typed).whenComplete((resolved, err) -> Minecraft.getInstance().execute(() -> {
+            if (resolved == null) {
+                say(RelayLang.text("relay.config.lookup_failed", typed), SporeTheme.DANGER_TEXT);
+                return;
+            }
+            Groups.invite(g, resolved.id(), resolved.name());
+            inviteName.setValue("");
+            say(RelayLang.text("relay.groups.invite.sent", resolved.name()), SporeTheme.MUTED_COLOR);
+        }));
+    }
+
+    private static UUID safe(Group.Member m) {
+        try {
+            return m.uuid();
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+}

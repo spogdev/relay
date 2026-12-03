@@ -314,6 +314,7 @@ public class TeamConfig {
     public boolean toastConnectionRestored = true;
     public boolean toastBanned = true;
     public boolean toastUpdateAvailable = true;
+    public boolean toastGroupInvite = true;
 
     /**
      * When routes to teammates are drawn; see {@link PathFindingMode}. Keybind Only by default:
@@ -337,6 +338,31 @@ public class TeamConfig {
     public boolean useXaeroInWorldIcons = false;
     public TrustList global = new TrustList();
     public java.util.Map<String, TrustList> servers = new java.util.HashMap<>();
+
+    /**
+     * This player's own settings for each group they are in, by group id: whether the whole group
+     * is muted, and which members are muted or not shared with. Theirs alone -- the relay never
+     * sees these, and the other members cannot change them.
+     */
+    public static class GroupPrefs {
+        public boolean muted;
+        public Set<String> mutedMembers = new HashSet<>();
+        public Set<String> hiddenMembers = new HashSet<>();
+    }
+
+    public java.util.Map<String, GroupPrefs> groupPrefs = new java.util.HashMap<>();
+
+    /** This player's settings for a group, made on first use. */
+    public GroupPrefs prefs(String group) {
+        GroupPrefs p = groupPrefs.computeIfAbsent(group, k -> new GroupPrefs());
+        if (p.mutedMembers == null) {
+            p.mutedMembers = new HashSet<>();
+        }
+        if (p.hiddenMembers == null) {
+            p.hiddenMembers = new HashSet<>();
+        }
+        return p;
+    }
 
     // ---- persistence ----
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
@@ -363,7 +389,7 @@ public class TeamConfig {
 
     /** What {@link #resetSettings} leaves alone: the trust lists, and which one is in use. */
     private static final java.util.Set<String> KEPT_ON_RESET =
-            java.util.Set.of("global", "servers", "serverModes", "activeMode");
+            java.util.Set.of("global", "servers", "serverModes", "activeMode", "groupPrefs");
 
     /**
      * Every setting back to its default, keeping the trust lists. Copies each saved field from a
@@ -400,6 +426,7 @@ public class TeamConfig {
     private void sanitize() {
         if (activeMode == null) activeMode = Mode.GLOBAL;
         if (serverModes == null) serverModes = new java.util.HashMap<>();
+        if (groupPrefs == null) groupPrefs = new java.util.HashMap<>();
         serverModes.values().removeIf(java.util.Objects::isNull);
         if (pathFindingMode == null) pathFindingMode = PathFindingMode.KEYBIND;
         if (pathPearls == null) pathPearls = PathPearls.AUTO;
@@ -659,7 +686,69 @@ public class TeamConfig {
                 out.add(e.uuid());
             }
         }
+        // Group members this list has no entry for: their groups decide.
+        inheritedHere().forEach((id, how) -> {
+            if (how.sharing()) {
+                out.add(id);
+            }
+        });
         return out;
+    }
+
+    /**
+     * How the groups on this server treat one member the trust list has no entry for: the first
+     * of those groups, for showing where they came from; whether they are muted, which takes
+     * every group they share with us muting them; and whether we share with them, which takes any
+     * one of those groups doing so.
+     */
+    public record Inherited(dev.spog.teamlocator.client.groups.Group group, String name,
+                            boolean muted, boolean sharing) {
+    }
+
+    /**
+     * Every member of a group on this server, other than this player, who has no entry in the
+     * selected trust list -- an entry there decides for them instead -- with how their groups
+     * treat them. Empty at the menu.
+     */
+    public java.util.Map<UUID, Inherited> inheritedHere() {
+        java.util.Map<UUID, Inherited> out = new java.util.LinkedHashMap<>();
+        UUID self = dev.spog.teamlocator.client.groups.Groups.self();
+        TrustList list = activeList();
+        for (var g : dev.spog.teamlocator.client.groups.Groups.here()) {
+            GroupPrefs prefs = prefs(g.id);
+            for (var m : g.members) {
+                UUID id;
+                try {
+                    id = m.uuid();
+                } catch (RuntimeException e) {
+                    continue;
+                }
+                if (id.equals(self) || (list != null && entryIn(list, id) != null)) {
+                    continue;
+                }
+                boolean muted = prefs.muted || prefs.mutedMembers.contains(m.id);
+                boolean sharing = g.sharing && !prefs.hiddenMembers.contains(m.id);
+                Inherited before = out.get(id);
+                out.put(id, before == null ? new Inherited(g, m.name, muted, sharing)
+                        : new Inherited(before.group(), before.name(), before.muted() && muted,
+                                before.sharing() || sharing));
+            }
+        }
+        return out;
+    }
+
+    /** This player's entry in {@code list}, or null. */
+    public static TrustEntry entryIn(TrustList list, UUID id) {
+        for (TrustEntry e : list.trusted) {
+            try {
+                if (e.uuid().equals(id)) {
+                    return e;
+                }
+            } catch (RuntimeException ignored) {
+                // a corrupt uuid in the config; not them
+            }
+        }
+        return null;
     }
 
     /**
@@ -679,6 +768,20 @@ public class TeamConfig {
                 out.add(e.uuid());
             }
         }
+        // Everyone in a group on this server trusts everyone else in it, both ways.
+        UUID self = dev.spog.teamlocator.client.groups.Groups.self();
+        for (var g : dev.spog.teamlocator.client.groups.Groups.here()) {
+            for (var m : g.members) {
+                try {
+                    UUID id = m.uuid();
+                    if (!id.equals(self)) {
+                        out.add(id);
+                    }
+                } catch (RuntimeException ignored) {
+                    // not a uuid; skip
+                }
+            }
+        }
         return out;
     }
 
@@ -693,6 +796,12 @@ public class TeamConfig {
         Set<UUID> out = new HashSet<>();
         TrustList list = activeList();
         collectMuted(list != null ? list : global, out);
+        // A muted group mutes its members, but not one the trust list has an entry for.
+        inheritedHere().forEach((id, how) -> {
+            if (how.muted()) {
+                out.add(id);
+            }
+        });
         return out;
     }
 

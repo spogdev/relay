@@ -9,6 +9,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -28,13 +29,18 @@ import java.util.function.Consumer;
 /**
  * Every group's chat history.
  *
- * <p>The newest {@link #recentMax} lines of each group stay on this machine, in
- * {@code <dir>/<group>.json}, and are what a player sees when they open the chat. Lines that fall
- * out of that window wait in the same file until there are enough to fill one archive message,
- * then go to the {@link Archive} -- a Discord thread per group -- as a single message holding one
- * line of chat per line of text. One post per few dozen lines keeps far inside Discord's rate
- * limits, and nothing is lost meanwhile: a line leaves this machine only once the post that holds
- * it has been accepted.
+ * <p>The newest {@link #recentMax} lines of each group stay on this machine, and are what a player
+ * sees when they open the chat. Lines go to the {@link Archive} -- a Discord thread per group --
+ * as messages holding one line of chat per line of text: as soon as a full message's worth has
+ * fallen out of the local window, and all of what is left once the group has been quiet for
+ * {@link #quietMillis}. One post per few dozen lines keeps far inside Discord's rate limits. A line
+ * archived while still in the window stays here too, so the chat still opens without asking
+ * Discord; it is only dropped from here once it is both archived and out of the window.
+ *
+ * <p>Nothing is lost to a restart or a crash. Each group is saved as {@code <dir>/<group>.json} a
+ * moment after it changes, and every line is also appended to {@code <dir>/<group>.log} the
+ * moment it arrives; on start the log is replayed over the saved file, and saving clears it. Lines
+ * waiting for the archive are in both, so they go once the relay is back.
  *
  * <p>Scrolling back past the local window reads the archive messages back, newest first, by the
  * ids recorded when they were posted, and keeps the most recent reads in memory.
@@ -47,8 +53,6 @@ final class ChatLog {
     static final int PAGE = 100;
     /** The most one archive message may hold: Discord allows 2000, and this leaves room. */
     static final int MESSAGE_CHARS = 1900;
-    /** A part-filled batch is archived anyway once its oldest line has waited this long. */
-    private static final long PARTIAL_AFTER_MILLIS = TimeUnit.HOURS.toMillis(1);
     /** With no archive, how many lines past the window are kept before the oldest are dropped. */
     private static final int UNARCHIVED_MAX = 5000;
     /** How many archive messages are kept in memory once read back. */
@@ -106,16 +110,44 @@ final class ChatLog {
         long nextSeq = 1;
         String name = "";
         String thread;
+        /** The last line the archive holds; every line up to it has been posted. */
+        long archivedThrough;
+        /** The newest lines, oldest first, archived or not. */
         ArrayDeque<Line> recent = new ArrayDeque<>();
         /** Out of the window and not yet archived, oldest first. */
         ArrayDeque<Line> pending = new ArrayDeque<>();
         /** Archived, oldest first. */
         List<Batch> archived = new ArrayList<>();
+
+        /** Every line not yet archived, oldest first. */
+        List<Line> unarchived() {
+            List<Line> out = new ArrayList<>(pending);
+            for (Line l : recent) {
+                if (l.seq() > archivedThrough) {
+                    out.add(l);
+                }
+            }
+            return out;
+        }
+
+        void append(Line line, int recentMax) {
+            recent.addLast(line);
+            nextSeq = Math.max(nextSeq, line.seq() + 1);
+            while (recent.size() > recentMax) {
+                Line old = recent.pollFirst();
+                // Already in the archive: nothing more to keep it for.
+                if (old.seq() > archivedThrough) {
+                    pending.addLast(old);
+                }
+            }
+        }
     }
 
     private final Path dir;
     private final Archive archive;
     private final int recentMax;
+    /** How long a group must go without a message before all of its chat is archived. */
+    long quietMillis = TimeUnit.HOURS.toMillis(1);
     private final Map<Long, GroupLog> logs = new HashMap<>();
     private final Set<Long> dirty = new HashSet<>();
     private final Map<String, List<Line>> readCache = Collections.synchronizedMap(
@@ -129,11 +161,12 @@ final class ChatLog {
     private final ScheduledExecutorService worker;
     /** Reads the archive back for history requests, off the worker so posting never waits on them. */
     private final ExecutorService readers;
+    private final Object flushLock = new Object();
     private boolean saveQueued;
     private boolean flushQueued;
 
     /**
-     * @param dir where each group's file goes, or null to keep everything in memory (tests)
+     * @param dir where each group's files go, or null to keep everything in memory (tests)
      * @param archive where old lines go, or null to keep them here, up to a limit
      * @param recentMax how many lines of each group stay here
      */
@@ -154,19 +187,18 @@ final class ChatLog {
         if (dir != null) {
             load();
         }
-        // Part-filled batches that have waited long enough, every few minutes.
-        worker.scheduleWithFixedDelay(() -> flush(false), 5, 5, TimeUnit.MINUTES);
+        // Groups gone quiet, every minute; and straight away, for any that went quiet while the
+        // relay was down.
+        worker.scheduleWithFixedDelay(() -> flush(false), 0, 1, TimeUnit.MINUTES);
     }
 
     /** Adds a line to the group's history and returns it, numbered and stamped. */
     synchronized Line add(long group, String groupName, UUID from, String name, String text) {
         GroupLog log = logs.computeIfAbsent(group, k -> new GroupLog());
         log.name = groupName;
-        Line line = new Line(log.nextSeq++, System.currentTimeMillis(), from.toString(), name, text);
-        log.recent.addLast(line);
-        while (log.recent.size() > recentMax) {
-            log.pending.addLast(log.recent.pollFirst());
-        }
+        Line line = new Line(log.nextSeq, System.currentTimeMillis(), from.toString(), name, text);
+        journal(group, line);
+        log.append(line, recentMax);
         if (archive == null) {
             while (log.pending.size() > UNARCHIVED_MAX) {
                 log.pending.pollFirst();
@@ -178,6 +210,20 @@ final class ChatLog {
         return line;
     }
 
+    /** Appends the line to the group's journal before anything else, so a crash cannot lose it. */
+    private void journal(long group, Line line) {
+        if (dir == null) {
+            return;
+        }
+        try {
+            Files.createDirectories(dir);
+            Files.writeString(journalFile(group), line.encode() + "\n", StandardCharsets.UTF_8,
+                    StandardOpenOption.CREATE, StandardOpenOption.APPEND, StandardOpenOption.WRITE);
+        } catch (IOException e) {
+            LOG.error("could not journal a chat line of group {}", group, e);
+        }
+    }
+
     /** Forgets a group that no longer exists. Its archive is left where it is. */
     synchronized void forget(long group) {
         logs.remove(group);
@@ -185,6 +231,7 @@ final class ChatLog {
         if (dir != null) {
             try {
                 Files.deleteIfExists(file(group));
+                Files.deleteIfExists(journalFile(group));
             } catch (IOException e) {
                 LOG.warn("could not delete the chat history of group {}", group, e);
             }
@@ -210,7 +257,7 @@ final class ChatLog {
     Page page(long group, Long before) {
         long limit = before != null ? before : Long.MAX_VALUE;
         List<Line> local = new ArrayList<>();
-        List<Batch> older;
+        List<Batch> older = new ArrayList<>();
         String thread;
         synchronized (this) {
             GroupLog log = logs.get(group);
@@ -227,7 +274,12 @@ final class ChatLog {
                     local.add(l);
                 }
             }
-            older = new ArrayList<>();
+            // Below everything held here: the archive overlaps the window, and those lines are
+            // already in local.
+            Line oldestHere = !log.pending.isEmpty() ? log.pending.peekFirst() : log.recent.peekFirst();
+            if (oldestHere != null) {
+                limit = Math.min(limit, oldestHere.seq());
+            }
             for (Batch b : log.archived) {
                 if (b.first() < limit) {
                     older.add(b);
@@ -304,9 +356,9 @@ final class ChatLog {
     }
 
     /**
-     * Posts every full batch waiting, and any part-filled one old enough (or all of them when
-     * {@code everything}). Stops at the first failure and tries again
-     * on the next round, so nothing is skipped.
+     * Posts every full batch that has fallen out of the window, and everything not yet archived
+     * in groups quiet for {@link #quietMillis} (or in every group, when {@code everything}).
+     * Stops at the first failure and tries again on the next round, so nothing is skipped.
      */
     void flush(boolean everything) {
         // One flush at a time, whoever calls it: two at once would post the same lines twice.
@@ -314,8 +366,6 @@ final class ChatLog {
             flushOnce(everything);
         }
     }
-
-    private final Object flushLock = new Object();
 
     private void flushOnce(boolean everything) {
         synchronized (this) {
@@ -335,12 +385,20 @@ final class ChatLog {
                 List<Line> batch = new ArrayList<>();
                 synchronized (this) {
                     GroupLog log = logs.get(group);
-                    if (log == null || log.pending.isEmpty()) {
+                    if (log == null) {
                         break;
                     }
+                    List<Line> waiting = log.unarchived();
+                    if (waiting.isEmpty()) {
+                        break;
+                    }
+                    Line newest = waiting.get(waiting.size() - 1);
+                    boolean quiet = System.currentTimeMillis() - newest.at() >= quietMillis;
+                    // Out of the window alone, unless the whole group is to go.
+                    List<Line> candidates = everything || quiet ? waiting : new ArrayList<>(log.pending);
                     int chars = 0;
                     boolean full = false;
-                    for (Line l : log.pending) {
+                    for (Line l : candidates) {
                         int len = l.encode().length() + 1;
                         if (chars + len > MESSAGE_CHARS && !batch.isEmpty()) {
                             full = true;
@@ -349,8 +407,7 @@ final class ChatLog {
                         batch.add(l);
                         chars += len;
                     }
-                    boolean old = System.currentTimeMillis() - batch.get(0).at() > PARTIAL_AFTER_MILLIS;
-                    if (!full && !old && !everything) {
+                    if (batch.isEmpty() || (!full && !quiet && !everything)) {
                         break;
                     }
                     thread = log.thread;
@@ -379,10 +436,12 @@ final class ChatLog {
                         if (log == null) {
                             break;
                         }
-                        for (int i = 0; i < batch.size() && !log.pending.isEmpty(); i++) {
+                        long last = batch.get(batch.size() - 1).seq();
+                        log.archivedThrough = Math.max(log.archivedThrough, last);
+                        while (!log.pending.isEmpty() && log.pending.peekFirst().seq() <= last) {
                             log.pending.pollFirst();
                         }
-                        log.archived.add(new Batch(message, batch.get(0).seq(), batch.get(batch.size() - 1).seq()));
+                        log.archived.add(new Batch(message, batch.get(0).seq(), last));
                         markDirty(group);
                     }
                 } catch (ThreadGone e) {
@@ -419,20 +478,19 @@ final class ChatLog {
         return dir.resolve(Long.toUnsignedString(group, 16) + ".json");
     }
 
-    /** Writes each changed group's file: to a temporary file, then renamed over the real one. */
-    void save() {
-        Map<Long, String> json = new HashMap<>();
-        synchronized (this) {
-            saveQueued = false;
-            for (long group : dirty) {
-                GroupLog log = logs.get(group);
-                if (log != null) {
-                    json.put(group, GSON.toJson(log));
-                }
-            }
-            dirty.clear();
-        }
+    private Path journalFile(long group) {
+        return dir.resolve(Long.toUnsignedString(group, 16) + ".log");
+    }
+
+    /**
+     * Writes each changed group's file -- to a temporary file, then renamed over the real one --
+     * and then clears its journal, which the file now covers. Under the lock throughout, so no line
+     * can be journalled between the two and lost with the journal.
+     */
+    synchronized void save() {
+        saveQueued = false;
         if (dir == null) {
+            dirty.clear();
             return;
         }
         try {
@@ -441,25 +499,37 @@ final class ChatLog {
             LOG.error("could not create {}", dir, e);
             return;
         }
-        json.forEach((group, text) -> {
+        for (long group : List.copyOf(dirty)) {
+            GroupLog log = logs.get(group);
+            dirty.remove(group);
+            if (log == null) {
+                continue;
+            }
             try {
                 Path f = file(group);
                 Path tmp = f.resolveSibling(f.getFileName() + ".tmp");
-                Files.writeString(tmp, text, StandardCharsets.UTF_8);
+                Files.writeString(tmp, GSON.toJson(log), StandardCharsets.UTF_8);
                 Files.move(tmp, f, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+                Files.deleteIfExists(journalFile(group));
             } catch (IOException e) {
+                // The journal stays, so nothing is lost; the next save tries again.
+                dirty.add(group);
                 LOG.error("could not save the chat history of group {}", group, e);
             }
-        });
+        }
     }
 
     private void load() {
         if (!Files.isDirectory(dir)) {
             return;
         }
+        List<Path> journals = new ArrayList<>();
         try (var files = Files.list(dir)) {
             for (Path f : (Iterable<Path>) files::iterator) {
                 String name = f.getFileName().toString();
+                if (name.endsWith(".log")) {
+                    journals.add(f);
+                }
                 if (!name.endsWith(".json")) {
                     continue;
                 }
@@ -470,6 +540,7 @@ final class ChatLog {
                         if (log.recent == null) log.recent = new ArrayDeque<>();
                         if (log.pending == null) log.pending = new ArrayDeque<>();
                         if (log.archived == null) log.archived = new ArrayList<>();
+                        if (log.name == null) log.name = "";
                         logs.put(group, log);
                     }
                 } catch (RuntimeException | IOException e) {
@@ -478,6 +549,31 @@ final class ChatLog {
             }
         } catch (IOException e) {
             LOG.error("could not list {}", dir, e);
+        }
+        // Lines that arrived after the last save, on top of it.
+        for (Path f : journals) {
+            String name = f.getFileName().toString();
+            try {
+                long group = Long.parseUnsignedLong(name.substring(0, name.length() - 4), 16);
+                GroupLog log = logs.computeIfAbsent(group, k -> new GroupLog());
+                int replayed = 0;
+                for (String raw : Files.readAllLines(f, StandardCharsets.UTF_8)) {
+                    Line l = Line.decode(raw);
+                    if (l != null && l.seq() >= log.nextSeq) {
+                        log.append(l, recentMax);
+                        replayed++;
+                    }
+                }
+                if (replayed > 0) {
+                    LOG.info("recovered {} unsaved chat lines of group {}", replayed, group);
+                    dirty.add(group);
+                }
+            } catch (RuntimeException | IOException e) {
+                LOG.error("could not replay chat journal {}", f, e);
+            }
+        }
+        if (!dirty.isEmpty()) {
+            save();
         }
     }
 

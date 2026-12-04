@@ -129,4 +129,53 @@ class ChatLogTest {
         ChatLog.Line line = new ChatLog.Line(3, 99, ALICE.toString(), "alice", "a | b @everyone");
         assertEquals(line, ChatLog.Line.decode(line.encode()));
     }
+
+    @Test
+    void aQuietGroupIsArchivedWholeAndStillReadsFromHere() {
+        FakeArchive archive = new FakeArchive();
+        ChatLog log = new ChatLog(null, archive, 10);
+        log.add(1, "Base", ALICE, "alice", "one");
+        log.add(1, "Base", ALICE, "alice", "two");
+        log.flush(false);
+        assertTrue(archive.messages.isEmpty(), "nothing goes while the group is still talking");
+        log.quietMillis = 0;
+        log.flush(false);
+        assertEquals(1, archive.messages.size(), "a quiet group's lines go in one message");
+        assertEquals(2, archive.messages.values().iterator().next().split("\n").length);
+        log.flush(false);
+        assertEquals(1, archive.messages.size(), "and only once");
+        int reads = archive.reads;
+        ChatLog.Page page = log.page(1, null);
+        assertEquals(2, page.lines().size(), "no line twice");
+        assertEquals(reads, archive.reads, "the window is still read from here");
+
+        // Pushed out of the window later, an archived line is not archived again.
+        for (int i = 0; i < 12; i++) {
+            log.add(1, "Base", ALICE, "alice", "more " + i);
+        }
+        log.flush(false);
+        int lines = 0;
+        for (String m : archive.messages.values()) {
+            lines += m.split("\n").length;
+        }
+        assertEquals(14, lines, "every line archived exactly once");
+        assertEquals(14, log.page(1, null).lines().size());
+    }
+
+    @Test
+    void linesNotYetSavedSurviveACrash() {
+        FakeArchive archive = new FakeArchive();
+        ChatLog log = new ChatLog(dir, archive, 10);
+        log.add(9, "Base", ALICE, "alice", "saved");
+        log.save();
+        log.add(9, "Base", ALICE, "alice", "only journalled");
+        // No close(): as if the process died before its next save.
+        ChatLog again = new ChatLog(dir, archive, 10);
+        List<ChatLog.Line> lines = again.page(9, null).lines();
+        assertEquals(2, lines.size(), "the journal is replayed over the saved file");
+        assertEquals("only journalled", lines.get(1).text());
+        assertEquals(3, again.add(9, "Base", ALICE, "alice", "next").seq());
+        again.close();
+        log.close();
+    }
 }

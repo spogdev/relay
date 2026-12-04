@@ -136,6 +136,7 @@ public class TeamLocatorClient implements ClientModInitializer {
             // Restore this server's remembered active list before connecting, so the very first
             // trust push already carries the right set.
             CONFIG.onScopeChanged();
+            CONFIG.rememberServer(TeamConfig.currentRelayScope());
             // Vanilla just called Mojang's joinServer to enter this world, and authlib shares one
             // rate limiter between that and our relay auth. Tell the relay so its first auth here
             // yields the limiter to vanilla rather than racing it — otherwise one of the two gets

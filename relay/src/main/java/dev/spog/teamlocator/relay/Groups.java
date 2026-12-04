@@ -259,6 +259,26 @@ final class Groups {
     }
 
     /**
+     * A chat message to the group: to every other member connected to the relay, wherever they
+     * are playing. Not stored -- a member who is offline misses it, as with relay chat. The text
+     * comes here already sanitised.
+     */
+    synchronized void chat(Session s, String groupId, String text) {
+        Group g = byId.get(parseId(groupId));
+        if (g == null || text.isEmpty() || !g.members.containsKey(s.uuid())) {
+            return;
+        }
+        Messages.GroupChat message = new Messages.GroupChat(idString(g.id), s.uuid().toString(),
+                g.members.get(s.uuid()), text);
+        for (UUID m : g.members.keySet()) {
+            Session ms = m.equals(s.uuid()) ? null : out.session(m);
+            if (ms != null) {
+                out.send(ms, message);
+            }
+        }
+    }
+
+    /**
      * A client's cache, as group id to revision: sends every group it is in that it lacks or has an
      * older copy of, drops the ones it is no longer in, then its invites and who is online.
      */

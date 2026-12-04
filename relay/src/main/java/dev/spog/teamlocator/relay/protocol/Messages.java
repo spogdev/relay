@@ -580,6 +580,8 @@ public final class Messages {
     //   group-kick {group, player}             owner only
     //   group-transfer {group, player}         owner only
     //   group-leave {group}
+    //   group-chat {group, text}               a member; sent on to the other members as
+    //                                          group-chat {group, from, name, text}
 
     /** One group as a member caches it. Ids are hex, so a JSON number cannot round them. */
     public static final class GroupInfo {
@@ -654,6 +656,23 @@ public final class Messages {
             this.label = label;
             this.server = server;
             this.from = from;
+        }
+    }
+
+    /** A member's chat message to their group, sent on to the other members. */
+    public static final class GroupChat {
+        public String type = "group-chat";
+        public String group;
+        /** The sender's UUID, and the name the group knows them by. */
+        public String from;
+        public String name;
+        public String text;
+
+        public GroupChat(String group, String from, String name, String text) {
+            this.group = group;
+            this.from = from;
+            this.name = name;
+            this.text = text;
         }
     }
 

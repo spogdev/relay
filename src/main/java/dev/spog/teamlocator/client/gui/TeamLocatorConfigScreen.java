@@ -15,6 +15,7 @@ import dev.spog.teamlocator.client.Skins;
 import dev.spog.teamlocator.client.TeamLocatorClient;
 import dev.spog.teamlocator.client.compat.xaero.XaeroCompat;
 import dev.spog.teamlocator.client.config.TeamConfig;
+import dev.spog.teamlocator.client.groups.Groups;
 import dev.spog.teamlocator.client.config.TrustEntry;
 import dev.spog.teamlocator.client.net.NameLookup;
 import net.fabricmc.api.EnvType;
@@ -56,6 +57,8 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
     /** Which page is showing. */
     public enum Tab implements SporeTab {
         GENERAL("relay.config.tab.general"),
+        CHAT("relay.config.tab.chat"),
+        GROUPS("relay.config.tab.groups"),
         HUD("relay.config.tab.hud"),
         PINGS("relay.config.tab.pings"),
         TOASTS("relay.config.tab.toasts"),
@@ -84,6 +87,8 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
     private final SporeDropdown<Integer> pingColor;
     private final SporeDropdown<TeamConfig.PathFindingMode> pathFinding;
     private final SporeDropdown<TeamConfig.PathPearls> pathPearls;
+    private final SporeDropdown<TeamConfig.DefaultGroupChat> defaultGroupChat;
+    private final SporeDropdown<TeamConfig.InvitesFrom> invitesFrom;
 
     private final TrustListPanel trust;
     private final SporeTextBox chatPrefixInput;
@@ -120,6 +125,15 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
         pathPearls = new SporeDropdown<>(value -> {
             config.pathPearls = value;
             config.save();
+        });
+        defaultGroupChat = new SporeDropdown<>(value -> {
+            config.defaultGroupChat = value;
+            config.save();
+        });
+        invitesFrom = new SporeDropdown<>(value -> {
+            config.invitesFrom = value;
+            config.save();
+            Groups.declineUnwanted();
         });
 
         chatPrefixInput = new SporeTextBox(font, 60, RelayLang.text("relay.config.chat_prefix"),
@@ -213,6 +227,8 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
     protected void drawTab(Body body, Tab tab) {
         switch (tab) {
             case GENERAL -> drawGeneral(body);
+            case CHAT -> drawChat(body);
+            case GROUPS -> drawGroups(body);
             case HUD -> drawHud(body);
             case PINGS -> drawPings(body);
             case TOASTS -> drawToasts(body);
@@ -350,6 +366,51 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
 
     // ------------------------------------------------------------- General
 
+    /** Relay chat, and where group messages go. */
+    private void drawChat(Body body) {
+        body.section(RelayLang.text("relay.config.section.chat"));
+        body.toggle(RelayLang.text("relay.config.chat_enabled"), config.chatEnabled,
+                RelayLang.text("relay.config.chat_enabled.desc"), on -> {
+                    config.chatEnabled = on;
+                    config.save();
+                });
+        body.textBox(RelayLang.text("relay.config.chat_prefix"), chatPrefixInput, 60,
+                RelayLang.text("relay.config.chat_prefix.desc"));
+
+        body.section(RelayLang.text("relay.config.section.groups"));
+        defaultGroupChat.setEntries(List.of(
+                new SporeDropdown.Entry<>(TeamConfig.DefaultGroupChat.LAST_SENT,
+                        RelayLang.text("relay.config.default_group_chat.last_sent").getString(), null,
+                        RelayLang.text("relay.config.default_group_chat.last_sent.desc").getString()),
+                new SporeDropdown.Entry<>(TeamConfig.DefaultGroupChat.LAST_RECEIVED,
+                        RelayLang.text("relay.config.default_group_chat.last_received").getString(), null,
+                        RelayLang.text("relay.config.default_group_chat.last_received.desc").getString())));
+        body.dropdown(RelayLang.text("relay.config.default_group_chat"), defaultGroupChat,
+                config.defaultGroupChat, RelayLang.text("relay.config.default_group_chat.desc"));
+    }
+
+    /** Group chat in Minecraft chat, and who may invite this player. */
+    private void drawGroups(Body body) {
+        body.section(RelayLang.text("relay.config.section.chat"));
+        body.toggle(RelayLang.text("relay.config.group_chat_forwarding"), config.groupChatForwarding,
+                RelayLang.text("relay.config.group_chat_forwarding.desc"), on -> {
+                    config.groupChatForwarding = on;
+                    config.save();
+                });
+
+        body.section(RelayLang.text("relay.config.section.invites"));
+        invitesFrom.setEntries(List.of(
+                new SporeDropdown.Entry<>(TeamConfig.InvitesFrom.EVERYONE,
+                        RelayLang.text("relay.config.invites_from.everyone").getString()),
+                new SporeDropdown.Entry<>(TeamConfig.InvitesFrom.MUTUAL_SERVERS,
+                        RelayLang.text("relay.config.invites_from.mutual").getString(), null,
+                        RelayLang.text("relay.config.invites_from.mutual.desc").getString()),
+                new SporeDropdown.Entry<>(TeamConfig.InvitesFrom.NO_ONE,
+                        RelayLang.text("relay.config.invites_from.no_one").getString())));
+        body.dropdown(RelayLang.text("relay.config.invites_from"), invitesFrom, config.invitesFrom,
+                RelayLang.text("relay.config.invites_from.desc"));
+    }
+
     private void drawGeneral(Body body) {
         body.section(RelayLang.text("relay.config.section.sharing"));
         body.toggle(RelayLang.text("relay.config.share_location"), config.globalShareEnabled,
@@ -370,15 +431,6 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
                     config.save();
                     TeamLocatorClient.syncToServer();
                 });
-
-        body.section(RelayLang.text("relay.config.section.chat"));
-        body.toggle(RelayLang.text("relay.config.chat_enabled"), config.chatEnabled,
-                RelayLang.text("relay.config.chat_enabled.desc"), on -> {
-                    config.chatEnabled = on;
-                    config.save();
-                });
-        body.textBox(RelayLang.text("relay.config.chat_prefix"), chatPrefixInput, 60,
-                RelayLang.text("relay.config.chat_prefix.desc"));
 
         drawMarkerSection(body);
 

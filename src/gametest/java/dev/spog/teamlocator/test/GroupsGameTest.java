@@ -30,6 +30,11 @@ public class GroupsGameTest implements FabricClientGameTest {
     private static final UUID DINNERBONE = UUID.fromString("61699b2e-d327-4a01-9f1e-0ea8c3f06bc6");
     private static final UUID GRUMM = UUID.fromString("e6b5c088-0680-44df-9e1b-9bf11792291b");
     private static final UUID ALEX = UUID.fromString("6ab43178-89fd-4905-97f6-0f67d9d76fd9");
+    /** Where Notch's face is in the first row, and the chat's title, at GUI scale 1. */
+    private static final int FACE_X = 291;
+    private static final int FACE_Y = 119;
+    private static final int TITLE_X = 427;
+    private static final int TITLE_Y = 83;
     private static final UUID STEVE = UUID.fromString("8667ba71-b85a-4004-af54-457a9734eed7");
 
     @Override
@@ -123,44 +128,55 @@ public class GroupsGameTest implements FabricClientGameTest {
                 context.runOnClient(client -> check(!menu.isPauseScreen(), "the popup does not pause"));
                 context.takeScreenshot("relay-groups-ingame");
 
-                // A double click on the name of a group you own starts renaming it.
-                context.getInput().setCursorPos(245, 172);
+                // Hovering a face names its player above it.
+                context.getInput().setCursorPos(FACE_X, FACE_Y);
+                context.waitTicks(2);
+                context.runOnClient(client -> check("jeb_".equals(menu.faceTipForTest()),
+                        "hovering a face names its player, got " + menu.faceTipForTest()));
+                context.takeScreenshot("relay-groups-face-tooltip");
+
+                // A click on a group's row opens its chat.
+                context.runOnClient(client -> {
+                    UUID self = client.getUser().getProfileId();
+                    Group crew = Groups.get("a1");
+                    Groups.chatForTest(crew, NOTCH, "Notch", "Anyone up for the nether tonight?");
+                    Groups.chatForTest(crew, JEB, "jeb_", "I'll bring the obsidian");
+                    Groups.chatForTest(crew, self, client.getUser().getName(),
+                            "Sure, meet at the portal by spawn in ten minutes. Bring food and a spare pick, "
+                                    + "the last trip ate through both of mine.");
+                });
+                context.getInput().setCursorPos(240, 118);
+                context.getInput().pressMouse(com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT);
+                context.waitTicks(2);
+                context.runOnClient(client -> check("a1".equals(menu.chatForForTest()),
+                        "a click on the row opens the group's chat, got " + menu.chatForForTest()));
+                context.runOnClient(client -> menu.typeChatForTest("on my way"));
+                context.waitTicks(2);
+                context.takeScreenshot("relay-groups-chat");
+
+                // A double click on the chat's title starts renaming the group, for its owner.
+                context.getInput().setCursorPos(TITLE_X, TITLE_Y);
                 context.getInput().pressMouse(com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT);
                 context.getInput().pressMouse(com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT);
                 context.waitTicks(2);
                 context.runOnClient(client -> check("a1".equals(menu.renamingForTest()),
-                        "a double click on the name starts renaming, got " + menu.renamingForTest()));
+                        "a double click on the title starts renaming, got " + menu.renamingForTest()));
                 context.takeScreenshot("relay-groups-renaming");
                 context.getInput().pressKey(com.mojang.blaze3d.platform.InputConstants.KEY_ESCAPE);
                 context.waitTicks(2);
                 context.runOnClient(client -> check(menu.renamingForTest() == null, "Escape stops renaming"));
 
-                // A real right click on a member opens their menu; its first line gives a nickname.
-                context.getInput().setCursorPos(300, 227);
-                context.getInput().pressMouse(com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_RIGHT);
+                // The cog opens the settings, where members are right-clicked.
+                context.runOnClient(client -> menu.openSettingsForTest("a1"));
+                context.waitTicks(2);
+                context.runOnClient(client -> menu.openMemberMenuForTest("a1", "Notch", 300, 227));
                 context.waitTicks(2);
                 context.runOnClient(client -> check(
                         menu.lastMenuForTest().equals(java.util.List.of("Nickname", "Transfer Ownership", "Kick")),
                         "a right click on a member opens Nickname, Transfer Ownership, Kick; got "
                                 + menu.lastMenuForTest()));
                 context.takeScreenshot("relay-groups-right-click");
-                context.getInput().setCursorPos(310, 235);
-                context.getInput().pressMouse(com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT);
-                context.waitTicks(2);
-                context.runOnClient(client -> check(NOTCH.toString().equals(menu.nicknamingForTest()),
-                        "Nickname puts a box in the member's row, got " + menu.nicknamingForTest()));
-                context.getInput().typeChars("Boss");
-                context.waitTicks(1);
-                context.takeScreenshot("relay-groups-nickname");
-                context.getInput().pressKey(com.mojang.blaze3d.platform.InputConstants.KEY_RETURN);
-                context.waitTicks(2);
-                context.runOnClient(client -> {
-                    check("Boss".equals(TeamLocatorClient.CONFIG.nicknames.get(NOTCH.toString())),
-                            "Enter keeps the nickname");
-                    check(menu.nicknamingForTest() == null, "and closes the box");
-                });
-                context.takeScreenshot("relay-groups-nicknamed");
-                context.runOnClient(client -> TeamLocatorClient.CONFIG.nicknames.remove(NOTCH.toString()));
+                context.runOnClient(client -> menu.closeMenuForTest());
 
                 context.runOnClient(client -> menu.openMemberMenuForTest("a1", "Dinnerbone", 330, 200));
                 context.waitTicks(2);
@@ -190,6 +206,10 @@ public class GroupsGameTest implements FabricClientGameTest {
                 context.runOnClient(client -> settings.openSettingsForTest("b2"));
                 context.waitTicks(2);
                 context.takeScreenshot("relay-groups-settings-not-owner");
+
+                context.runOnClient(client -> settings.openTabForTest(RelayMenuScreen.Tab.INVITES));
+                context.waitTicks(2);
+                context.takeScreenshot("relay-groups-invites");
 
                 context.runOnClient(client -> settings.openTabForTest(RelayMenuScreen.Tab.TRUST));
                 context.waitTicks(2);

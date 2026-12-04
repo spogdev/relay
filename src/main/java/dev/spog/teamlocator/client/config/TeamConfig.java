@@ -153,6 +153,38 @@ public class TeamConfig {
      * collide with normal speech at the start of a line.
      */
     public String chatPrefix = "#";
+
+    /** Which group the chat prefix sends to. */
+    public enum DefaultGroupChat { LAST_SENT, LAST_RECEIVED }
+
+    /**
+     * Which group a message typed with {@link #chatPrefix} goes to: the one last written to in the
+     * Groups menu, or the one last heard from. With no such group it goes to trusted players over
+     * plain relay chat, as before groups.
+     */
+    public DefaultGroupChat defaultGroupChat = DefaultGroupChat.LAST_SENT;
+    /** Whether group messages are also shown in Minecraft chat, not only in the Groups menu. */
+    public boolean groupChatForwarding = true;
+    /** The group ids {@link #defaultGroupChat} picks from; kept up to date as messages go by. */
+    public String lastGroupSent;
+    public String lastGroupReceived;
+
+    /** Who may invite this player to a group; anyone else's invites are declined as they come. */
+    public enum InvitesFrom { EVERYONE, MUTUAL_SERVERS, NO_ONE }
+
+    public InvitesFrom invitesFrom = InvitesFrom.EVERYONE;
+    /**
+     * Every server this player has joined, by relay scope: the "mutual servers" an invite's group
+     * must be on when {@link #invitesFrom} asks for one.
+     */
+    public Set<String> knownServers = new HashSet<>();
+
+    /** Notes a server joined, for {@link #knownServers}. */
+    public void rememberServer(String scope) {
+        if (scope != null && !"singleplayer".equals(scope) && knownServers.add(scope)) {
+            save();
+        }
+    }
     /**
      * Minimum gap between pings accepted from any <em>one</em> player, in seconds; 0 is no limit.
      * Per-sender rather than global, so one teammate spamming pings cannot stop everyone else's from
@@ -401,7 +433,8 @@ public class TeamConfig {
 
     /** What {@link #resetSettings} leaves alone: the trust lists, and which one is in use. */
     private static final java.util.Set<String> KEPT_ON_RESET =
-            java.util.Set.of("global", "servers", "serverModes", "activeMode", "groupPrefs", "nicknames");
+            java.util.Set.of("global", "servers", "serverModes", "activeMode", "groupPrefs", "nicknames",
+                    "lastGroupSent", "lastGroupReceived", "knownServers");
 
     /**
      * Every setting back to its default, keeping the trust lists. Copies each saved field from a
@@ -443,6 +476,9 @@ public class TeamConfig {
         serverModes.values().removeIf(java.util.Objects::isNull);
         if (pathFindingMode == null) pathFindingMode = PathFindingMode.KEYBIND;
         if (pathPearls == null) pathPearls = PathPearls.AUTO;
+        if (defaultGroupChat == null) defaultGroupChat = DefaultGroupChat.LAST_SENT;
+        if (invitesFrom == null) invitesFrom = InvitesFrom.EVERYONE;
+        if (knownServers == null) knownServers = new HashSet<>();
         if (hudScale < 0.5 || hudScale > 2.0) hudScale = 1.0;
         if (hudAlign == null) hudAlign = HudAlign.LEFT;
         // Carry the pre-enum boolean over once, then drop it so it never overrides the enum again.

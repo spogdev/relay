@@ -5,6 +5,7 @@ import com.google.gson.GsonBuilder;
 import com.google.gson.JsonObject;
 import com.google.gson.reflect.TypeToken;
 import dev.spog.teamlocator.TeamLocatorConstants;
+import dev.spog.teamlocator.client.RelayChatMessages;
 import dev.spog.teamlocator.client.RelayToasts;
 import dev.spog.teamlocator.client.TeamLocatorClient;
 import dev.spog.teamlocator.client.config.TeamConfig;
@@ -48,7 +49,16 @@ public final class Groups {
     public record Invite(String group, String name, String label, String server, String from) {
     }
 
+    /** One chat message in a group: who sent it, by UUID and name, and when. */
+    public record ChatLine(UUID from, String name, String text, long at) {
+    }
+
+    /** How many messages each group's chat keeps; older ones drop off the top. */
+    private static final int CHAT_KEPT = 200;
+
     private static final Map<String, Group> groups = new ConcurrentHashMap<>();
+    /** Each group's chat since the game started. Not saved: the relay doesn't store it either. */
+    private static final Map<String, List<ChatLine>> chats = new ConcurrentHashMap<>();
     private static volatile List<Invite> invites = List.of();
     private static final Map<String, Set<UUID>> online = new ConcurrentHashMap<>();
     /** The last refusal from the relay, as a language key, for the Groups tab to show. */
@@ -121,6 +131,12 @@ public final class Groups {
         return withSelf;
     }
 
+    /** The messages in {@code group}'s chat this session, oldest first. */
+    public static List<ChatLine> chat(String group) {
+        List<ChatLine> lines = chats.get(group);
+        return lines == null ? List.of() : List.copyOf(lines);
+    }
+
     /** The relay's last refusal as a language key, or null; reading it clears it. */
     public static String takeError() {
         String e = lastError;
@@ -170,6 +186,35 @@ public final class Groups {
         invites = List.copyOf(rest);
     }
 
+    /**
+     * Declines every open invite this player's settings turn away: all of them when they take
+     * invites from no one, and those to a group on a server they have never joined when they take
+     * them only from players on servers they share. Declined rather than hidden, so the inviter
+     * sees the answer instead of an invite left open.
+     */
+    public static void declineUnwanted() {
+        TeamConfig config = TeamLocatorClient.CONFIG;
+        if (config.invitesFrom == TeamConfig.InvitesFrom.EVERYONE || !TeamLocatorClient.RELAY.isReady()) {
+            return;
+        }
+        for (Invite i : List.copyOf(invites)) {
+            if (!wanted(config, i)) {
+                answer(i, false);
+            }
+        }
+    }
+
+    private static boolean wanted(TeamConfig config, Invite i) {
+        return switch (config.invitesFrom) {
+            case EVERYONE -> true;
+            case NO_ONE -> false;
+            // A server they have joined, or one a group of theirs is on.
+            case MUTUAL_SERVERS -> i.server() != null && (config.knownServers.contains(i.server())
+                    || i.server().equals(TeamConfig.currentRelayScope())
+                    || groups.values().stream().anyMatch(g -> i.server().equals(g.server)));
+        };
+    }
+
     public static void kick(Group g, UUID player) {
         send("group-kick", "group", g.id, "player", player.toString());
     }
@@ -180,6 +225,47 @@ public final class Groups {
 
     public static void leave(Group g) {
         send("group-leave", "group", g.id);
+    }
+
+    /**
+     * Says {@code text} to the rest of {@code g}. It goes into the group's chat here at once, and
+     * becomes the group the chat prefix sends to when that follows the last one written to.
+     *
+     * @return false if the relay isn't connected, so nothing was sent
+     */
+    public static boolean sendChat(Group g, String text) {
+        if (!TeamLocatorClient.RELAY.isReady()) {
+            lastError = "relay.groups.error.offline";
+            return false;
+        }
+        send("group-chat", "group", g.id, "text", text);
+        UUID self = self();
+        var user = Minecraft.getInstance().getUser();
+        addChat(g, new ChatLine(self, user != null ? user.getName() : "", text, System.currentTimeMillis()));
+        TeamConfig config = TeamLocatorClient.CONFIG;
+        config.lastGroupSent = g.id;
+        config.save();
+        return true;
+    }
+
+    private static void addChat(Group g, ChatLine line) {
+        List<ChatLine> lines = chats.computeIfAbsent(g.id, k -> new ArrayList<>());
+        lines.add(line);
+        if (lines.size() > CHAT_KEPT) {
+            lines.subList(0, lines.size() - CHAT_KEPT).clear();
+        }
+        TeamConfig config = TeamLocatorClient.CONFIG;
+        if (config.groupChatForwarding && !muted(g, line.from())) {
+            RelayChatMessages.showGroup(g.name, config.displayName(String.valueOf(line.from()), line.name()),
+                    line.text());
+        }
+    }
+
+    /** Whether this player has muted the group, or the member within it. */
+    private static boolean muted(Group g, UUID member) {
+        TeamConfig.GroupPrefs prefs = TeamLocatorClient.CONFIG.groupPrefs.get(g.id);
+        return prefs != null && (prefs.muted
+                || (prefs.mutedMembers != null && prefs.mutedMembers.contains(String.valueOf(member))));
     }
 
     /** The cached revisions, sent once the relay has let us in. */
@@ -227,6 +313,7 @@ public final class Groups {
                 onGame(() -> {
                     groups.remove(id);
                     online.remove(id);
+                    chats.remove(id);
                     TeamLocatorClient.CONFIG.groupPrefs.remove(id);
                     changed();
                 });
@@ -240,6 +327,7 @@ public final class Groups {
                         before.add(i.group());
                     }
                     invites = list == null ? List.of() : List.copyOf(list);
+                    declineUnwanted();
                     for (Invite i : invites) {
                         if (!before.contains(i.group())) {
                             RelayToasts.groupInvite(i.from(), i.name());
@@ -254,6 +342,20 @@ public final class Groups {
                     set.add(UUID.fromString(el.getAsString()));
                 }
                 onGame(() -> online.put(id, Set.copyOf(set)));
+            }
+            case "group-chat" -> {
+                String id = obj.get("group").getAsString();
+                ChatLine line = new ChatLine(UUID.fromString(obj.get("from").getAsString()),
+                        obj.get("name").getAsString(), obj.get("text").getAsString(), System.currentTimeMillis());
+                onGame(() -> {
+                    Group g = groups.get(id);
+                    if (g == null) {
+                        return;
+                    }
+                    addChat(g, line);
+                    TeamLocatorClient.CONFIG.lastGroupReceived = id;
+                    TeamLocatorClient.CONFIG.save();
+                });
             }
             case "group-error" -> lastError = "relay.groups.error." + obj.get("reason").getAsString();
             default -> {
@@ -315,9 +417,16 @@ public final class Groups {
         invites = List.copyOf(list);
     }
 
+    /** For tests: a chat message as if the relay had sent it. */
+    public static void chatForTest(Group g, UUID from, String name, String text) {
+        chats.computeIfAbsent(g.id, k -> new ArrayList<>())
+                .add(new ChatLine(from, name, text, System.currentTimeMillis()));
+    }
+
     /** For tests: forget everything. */
     public static void clearForTest() {
         groups.clear();
+        chats.clear();
         online.clear();
         invites = List.of();
     }

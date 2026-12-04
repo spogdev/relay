@@ -338,4 +338,25 @@ class GroupsTest {
         f.setAccessible(true);
         return ((Groups) f.get(server)).size();
     }
+
+    @Test
+    void groupChatReachesTheOtherMembersWhereverTheyPlayButNotOutsiders() throws Exception {
+        start();
+        Client alice = connect("alice");
+        Client bob = connect("bob", "elsewhere:25565", Messages.PROTOCOL_VERSION);
+        Client carol = connect("carol");
+        String id = groupOf(alice, bob);
+
+        alice.send("group-chat", "group", id, "text", "  hello team  ");
+        JsonObject heard = bob.await("group-chat", o -> true);
+        assertNotNull(heard, "a member on another server still hears it");
+        assertEquals(id, heard.get("group").getAsString());
+        assertEquals(uuidOf("alice").toString(), heard.get("from").getAsString());
+        assertEquals("hello team", heard.get("text").getAsString());
+
+        carol.send("group-chat", "group", id, "text", "let me in");
+        Thread.sleep(300);
+        assertFalse(alice.saw("group-chat"), "the sender doesn't hear itself, nor does an outsider get through");
+        assertFalse(carol.saw("group-chat"));
+    }
 }

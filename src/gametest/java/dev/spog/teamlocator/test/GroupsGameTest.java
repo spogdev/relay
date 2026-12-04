@@ -168,8 +168,15 @@ public class GroupsGameTest implements FabricClientGameTest {
 
                 context.runOnClient(client -> {
                     menu.closeMenuForTest();
-                    menu.askToLeaveForTest("a1");
+                    menu.openCreateForTest();
                 });
+                context.waitTicks(1);
+                context.getInput().typeChars("Night Shift");
+                context.waitTicks(1);
+                context.takeScreenshot("relay-groups-create");
+                context.getInput().pressKey(com.mojang.blaze3d.platform.InputConstants.KEY_ESCAPE);
+                context.waitTicks(1);
+                context.runOnClient(client -> menu.askToLeaveForTest("a1"));
                 context.waitTicks(2);
                 context.takeScreenshot("relay-groups-leave-confirm");
 

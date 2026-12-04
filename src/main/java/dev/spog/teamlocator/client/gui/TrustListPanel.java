@@ -266,16 +266,36 @@ public final class TrustListPanel {
     }
 
     /** A button drawn in a row, so it scrolls with it; danger colours it as one. */
+    /** What a button does, by its colour: nothing much, lose something, or make something. */
+    enum Tone {
+        PLAIN, DANGER, GO
+    }
+
     static void drawButton(SporeConfigScreen<?>.Body body, int x, int top, int width, Component label,
                            boolean danger, Runnable onPress) {
+        drawButton(body, x, top, width, label, danger ? Tone.DANGER : Tone.PLAIN, onPress);
+    }
+
+    static void drawButton(SporeConfigScreen<?>.Body body, int x, int top, int width, Component label,
+                           Tone tone, Runnable onPress) {
         boolean hovered = SporeDraw.inside(body.mouseX(), body.mouseY(), x, top, width, SporeTheme.CONTROL_H);
-        int fill = hovered ? (danger ? SporeTheme.DANGER_FILL_HOVER : SporeTheme.BUTTON_FILL_HOVER)
-                : SporeTheme.BUTTON_FILL;
-        int border = danger ? SporeTheme.DANGER_BORDER
-                : (hovered ? SporeTheme.CONTROL_BORDER_ACTIVE : SporeTheme.CONTROL_BORDER);
+        int fill = !hovered ? SporeTheme.BUTTON_FILL : switch (tone) {
+            case DANGER -> SporeTheme.DANGER_FILL_HOVER;
+            case GO -> SporeTheme.GO_FILL_HOVER;
+            case PLAIN -> SporeTheme.BUTTON_FILL_HOVER;
+        };
+        int border = switch (tone) {
+            case DANGER -> SporeTheme.DANGER_BORDER;
+            case GO -> SporeTheme.GO_BORDER;
+            case PLAIN -> hovered ? SporeTheme.CONTROL_BORDER_ACTIVE : SporeTheme.CONTROL_BORDER;
+        };
+        int text = switch (tone) {
+            case DANGER -> SporeTheme.DANGER_TEXT;
+            case GO -> SporeTheme.GO_TEXT;
+            case PLAIN -> SporeTheme.BUTTON_TEXT;
+        };
         SporeDraw.panel(body.graphics(), x, top, x + width, top + SporeTheme.CONTROL_H, fill, border);
-        SporeDraw.centered(body.graphics(), body.font(), label, x, top, width, SporeTheme.CONTROL_H,
-                danger ? SporeTheme.DANGER_TEXT : SporeTheme.BUTTON_TEXT);
+        SporeDraw.centered(body.graphics(), body.font(), label, x, top, width, SporeTheme.CONTROL_H, text);
         body.addZone(new Zone(x, top, x + width, top + SporeTheme.CONTROL_H, clicking(onPress),
                 CursorTypes.POINTING_HAND));
     }

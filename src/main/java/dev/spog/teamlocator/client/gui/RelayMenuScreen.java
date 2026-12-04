@@ -80,6 +80,11 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
     /** The dark box the cards sit in: its fill, and how far the cards sit inside its edge. */
     private static final int CARDS_BOX_FILL = 0xFF0B0F14;
     private static final int CARDS_BOX_PAD = 8;
+    /**
+     * A card's fill: the theme's translucent card fill as it looked over the panel, made solid so
+     * the dark box behind does not darken it.
+     */
+    private static final int CARD_FILL = 0xFF13181F;
     private static final int ONLINE_DOT = 0xFF55E05A;
     private static final Identifier COG =
             Identifier.fromNamespaceAndPath(TeamLocatorConstants.MOD_ID, "textures/cog.png");
@@ -132,7 +137,7 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
         this.everyServer = everyServer;
         var font = Minecraft.getInstance().font;
         trust = new TrustListPanel(config, this::setFocused);
-        createName = new SporeTextBox(font, 130, RelayLang.text("relay.groups.new"), v -> {
+        createName = new SporeTextBox(font, 130, RelayLang.text("relay.groups.new.hint"), v -> {
         });
         createName.setMaxLength(24);
         createName.setHint(RelayLang.text("relay.groups.new.hint"));
@@ -303,12 +308,23 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
             body.label(RelayLang.text("relay.groups.no_server"));
             return;
         }
+        drawCreateButton(body);
         List<Group> here = Groups.here();
         if (here.isEmpty()) {
             body.label(RelayLang.text("relay.groups.none_here"));
         }
         drawCards(body, here);
-        drawCreateRow(body);
+    }
+
+    /** Create, at the right end of the heading just drawn, centred on its text. */
+    private void drawCreateButton(Body body) {
+        // section() left the row a line and 10px under the heading's top.
+        int headingTop = body.y() - body.font().lineHeight - 10;
+        int width = 70;
+        int top = headingTop + 4 - SporeTheme.CONTROL_H / 2;
+        TrustListPanel.drawButton(body, body.controlX(width), top, width, RelayLang.text("relay.groups.create"),
+                TrustListPanel.Tone.GO, () -> prompt(RelayLang.text("relay.groups.create.prompt"), createName,
+                        RelayLang.text("relay.groups.create"), this::createGroup));
     }
 
     private void drawInvites(Body body) {
@@ -340,31 +356,15 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
         }
     }
 
-    private void drawCreateRow(Body body) {
-        body.advance(4);
-        body.hoverControlRow();
-        body.graphics().text(body.font(), RelayLang.text("relay.groups.new"), body.x(),
-                body.controlLabelY(), SporeTheme.LABEL_COLOR);
-        int boxX = body.controlX(130 + 5 + 65);
-        int top = body.y() - 4;
-        createName.place(body.graphics(), boxX, top, 130, body.viewTop(), body.viewBottom(),
-                createName.isFocused());
-        body.addZone(new Zone(boxX, top, boxX + 130, top + SporeTheme.CONTROL_H,
-                () -> setFocused(createName.widget()), CursorTypes.IBEAM));
-        TrustListPanel.drawButton(body, boxX + 135, top, 65, RelayLang.text("relay.groups.create"), false,
-                this::createGroup);
-        body.advance(SporeTheme.ROW_HEIGHT + 4);
+    private void createGroup(String name) {
+        Groups.create(name);
+        say(RelayLang.text("relay.groups.created", name), SporeTheme.MUTED_COLOR);
     }
 
-    private void createGroup() {
-        String name = createName.value().trim();
-        if (name.isEmpty()) {
-            setFocused(createName.widget());
-            return;
-        }
-        Groups.create(name);
-        createName.setValue("");
-        say(RelayLang.text("relay.groups.created", name), SporeTheme.MUTED_COLOR);
+    /** Opens the Create popup, for the client gametest. */
+    public void openCreateForTest() {
+        prompt(RelayLang.text("relay.groups.create.prompt"), createName, RelayLang.text("relay.groups.create"),
+                this::createGroup);
     }
 
     /** A card's full height, from its top edge to its bottom edge. */
@@ -413,7 +413,7 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
         int listBottom = listTop + VISIBLE_MEMBERS * MEMBER_ROW + 4;
         int bottom = listBottom + CARD_FOOTER;
         SporeDraw.roundedPanel(gfx, left, top, right, bottom, SporeTheme.PANEL_RADIUS,
-                SporeTheme.CARD_FILL, SporeTheme.CARD_BORDER);
+                CARD_FILL, SporeTheme.CARD_BORDER);
 
         // ---- header: the name, the settings cog, and who is on
         int nameLeft = left + 6;
@@ -819,10 +819,6 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
             }
         }
         if (event.isConfirmation()) {
-            if (createName.isFocused()) {
-                createGroup();
-                return true;
-            }
             if (inviteName.isFocused() && settingsFor != null) {
                 Group g = Groups.get(settingsFor);
                 if (g != null) {

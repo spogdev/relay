@@ -68,7 +68,7 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
     }
 
     private static final int POPUP_WIDTH = 460;
-    private static final int POPUP_HEIGHT = 330;
+    private static final int POPUP_HEIGHT = 396;
 
     private static final int CARD_HEADER = 28;
     /** The strip under the header naming the two switch columns. */
@@ -422,14 +422,14 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
                 onlineCount > 0 ? ONLINE_DOT : SporeTheme.MUTED_COLOR);
         gfx.text(font, onlineText, onlineLeft + 19, nameTop + 6, SporeTheme.LABEL_COLOR, false);
 
-        // The settings cog: the icon alone, a shade brighter under the pointer.
-        int cogLeft = onlineLeft - 6 - COG_SIZE;
+        // The settings cog: the icon alone, in the labels' colour. The texture is white, so the
+        // tint is the colour it comes out.
+        int cogLeft = onlineLeft - 3 - COG_SIZE;
         int cogTop = nameTop + (SporeTheme.CONTROL_H - COG_SIZE) / 2;
-        boolean cogHovered = SporeDraw.inside(mx, my, cogLeft, cogTop, COG_SIZE, COG_SIZE);
         gfx.blit(RenderPipelines.GUI_TEXTURED, COG, cogLeft, cogTop, 0, 0, COG_SIZE, COG_SIZE,
-                COG_SIZE, COG_SIZE, cogHovered ? 0xFFFFFFFF : 0xFFC8C8C8);
+                COG_SIZE, COG_SIZE, SporeTheme.LABEL_COLOR);
         body.addZone(new Zone(cogLeft, cogTop, cogLeft + COG_SIZE, cogTop + COG_SIZE,
-                () -> settingsFor = g.id, CursorTypes.POINTING_HAND));
+                TrustListPanel.clicking(() -> settingsFor = g.id), CursorTypes.POINTING_HAND));
 
         // ---- the members, scrolling inside their own box, under their columns' names
         int boxLeft = left + 6;

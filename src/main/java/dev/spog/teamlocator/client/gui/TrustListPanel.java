@@ -276,8 +276,18 @@ public final class TrustListPanel {
         SporeDraw.panel(body.graphics(), x, top, x + width, top + SporeTheme.CONTROL_H, fill, border);
         SporeDraw.centered(body.graphics(), body.font(), label, x, top, width, SporeTheme.CONTROL_H,
                 danger ? SporeTheme.DANGER_TEXT : SporeTheme.BUTTON_TEXT);
-        body.addZone(new Zone(x, top, x + width, top + SporeTheme.CONTROL_H, onPress,
+        body.addZone(new Zone(x, top, x + width, top + SporeTheme.CONTROL_H, clicking(onPress),
                 CursorTypes.POINTING_HAND));
+    }
+
+    /** {@code action} with the click a vanilla button makes, which a drawn button has to play itself. */
+    static Runnable clicking(Runnable action) {
+        return () -> {
+            Minecraft.getInstance().getSoundManager().play(
+                    net.minecraft.client.resources.sounds.SimpleSoundInstance.forUI(
+                            net.minecraft.sounds.SoundEvents.UI_BUTTON_CLICK, 1.0f));
+            action.run();
+        };
     }
 
     /**

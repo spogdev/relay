@@ -203,7 +203,6 @@
   "relay.groups.kick.confirm": "Kick %s from %s?",
   "relay.groups.back": "Back",
   "relay.groups.settings": "Settings",
-  "relay.groups.settings.not_owner": "Only the owner can change these.",
   "relay.groups.settings.sharing": "Share Coordinates",
   "relay.groups.settings.sharing.desc": "Should the group share coordinates to members or just pings",
   "relay.groups.settings.invites": "Invites",

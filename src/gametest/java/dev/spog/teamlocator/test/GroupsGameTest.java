@@ -124,7 +124,7 @@ public class GroupsGameTest implements FabricClientGameTest {
                 context.takeScreenshot("relay-groups-ingame");
 
                 // A double click on the name of a group you own starts renaming it.
-                context.getInput().setCursorPos(245, 158);
+                context.getInput().setCursorPos(245, 172);
                 context.getInput().pressMouse(com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT);
                 context.getInput().pressMouse(com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT);
                 context.waitTicks(2);
@@ -136,7 +136,7 @@ public class GroupsGameTest implements FabricClientGameTest {
                 context.runOnClient(client -> check(menu.renamingForTest() == null, "Escape stops renaming"));
 
                 // A real right click on a member opens their menu; its first line gives a nickname.
-                context.getInput().setCursorPos(300, 213);
+                context.getInput().setCursorPos(300, 227);
                 context.getInput().pressMouse(com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_RIGHT);
                 context.waitTicks(2);
                 context.runOnClient(client -> check(
@@ -144,7 +144,7 @@ public class GroupsGameTest implements FabricClientGameTest {
                         "a right click on a member opens Nickname, Transfer Ownership, Kick; got "
                                 + menu.lastMenuForTest()));
                 context.takeScreenshot("relay-groups-right-click");
-                context.getInput().setCursorPos(310, 221);
+                context.getInput().setCursorPos(310, 235);
                 context.getInput().pressMouse(com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT);
                 context.waitTicks(2);
                 context.runOnClient(client -> check(NOTCH.toString().equals(menu.nicknamingForTest()),
@@ -180,6 +180,9 @@ public class GroupsGameTest implements FabricClientGameTest {
                 context.runOnClient(client -> settings.openSettingsForTest("a1"));
                 context.waitTicks(2);
                 context.takeScreenshot("relay-groups-settings");
+                context.runOnClient(client -> settings.openSettingsForTest("b2"));
+                context.waitTicks(2);
+                context.takeScreenshot("relay-groups-settings-not-owner");
 
                 context.runOnClient(client -> settings.openTabForTest(RelayMenuScreen.Tab.TRUST));
                 context.waitTicks(2);

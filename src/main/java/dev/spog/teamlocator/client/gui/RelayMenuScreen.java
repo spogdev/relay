@@ -77,6 +77,9 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
     private static final int VISIBLE_MEMBERS = 4;
     private static final int CARD_FOOTER = 28;
     private static final int CARD_GAP = 10;
+    /** The dark box the cards sit in: its fill, and how far the cards sit inside its edge. */
+    private static final int CARDS_BOX_FILL = 0xFF0B0F14;
+    private static final int CARDS_BOX_PAD = 8;
     private static final int ONLINE_DOT = 0xFF55E05A;
     private static final Identifier COG =
             Identifier.fromNamespaceAndPath(TeamLocatorConstants.MOD_ID, "textures/cog.png");
@@ -289,9 +292,7 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
             byServer.forEach((server, groups) -> {
                 body.section(Component.literal(groups.get(0).serverHeading()),
                         groups.get(0).serverHeading().equals(server) ? null : Component.literal(server));
-                for (Group g : groups) {
-                    drawCard(body, g);
-                }
+                drawCards(body, groups);
             });
             return;
         }
@@ -306,9 +307,7 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
         if (here.isEmpty()) {
             body.label(RelayLang.text("relay.groups.none_here"));
         }
-        for (Group g : here) {
-            drawCard(body, g);
-        }
+        drawCards(body, here);
         drawCreateRow(body);
     }
 
@@ -368,8 +367,38 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
         say(RelayLang.text("relay.groups.created", name), SporeTheme.MUTED_COLOR);
     }
 
-    /** One group's card, at the body's current row. */
-    private void drawCard(Body body, Group g) {
+    /** A card's full height, from its top edge to its bottom edge. */
+    private static int cardHeight() {
+        return CARD_HEADER + CARD_HEADINGS + VISIBLE_MEMBERS * MEMBER_ROW + 4 + CARD_FOOTER;
+    }
+
+    /**
+     * The cards under a heading, in a dark box. The box's top is as far below the heading's text
+     * as that text is below the top of the panel, so the two spacings match.
+     */
+    private void drawCards(Body body, List<Group> groups) {
+        if (groups.isEmpty()) {
+            return;
+        }
+        // section() leaves the row a line and 10px below the heading's top; the box goes a line
+        // and CARD_PADDING below it, CARD_PADDING being where the body's first text sits.
+        int boxTop = body.y() - 10 + SporeTheme.CARD_PADDING;
+        int boxLeft = body.x();
+        int boxRight = body.right() - SporeTheme.CARD_PADDING;
+        int inner = groups.size() * cardHeight() + (groups.size() - 1) * CARD_GAP;
+        int boxBottom = boxTop + 2 * CARDS_BOX_PAD + inner;
+        SporeDraw.roundedPanel(body.graphics(), boxLeft, boxTop, boxRight, boxBottom, SporeTheme.PANEL_RADIUS,
+                CARDS_BOX_FILL, SporeTheme.CARD_BORDER);
+        // A card's top is drawn 4px above the row it is given.
+        body.advance(boxTop + CARDS_BOX_PAD + 4 - body.y());
+        for (Group g : groups) {
+            drawCard(body, g, boxLeft + CARDS_BOX_PAD, boxRight - CARDS_BOX_PAD);
+        }
+        body.advance(boxBottom + 10 - body.y());
+    }
+
+    /** One group's card, at the body's current row, between {@code left} and {@code right}. */
+    private void drawCard(Body body, Group g, int left, int right) {
         GuiGraphicsExtractor gfx = body.graphics();
         var font = body.font();
         UUID self = Groups.self();
@@ -379,8 +408,6 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
         int mx = body.mouseX();
         int my = body.mouseY();
 
-        int left = body.x();
-        int right = body.right() - SporeTheme.CARD_PADDING;
         int top = body.y() - 4;
         int listTop = top + CARD_HEADER + CARD_HEADINGS;
         int listBottom = listTop + VISIBLE_MEMBERS * MEMBER_ROW + 4;
@@ -826,12 +853,14 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
         body.advance(SporeTheme.ROW_HEIGHT + 6);
         drawStatus(body);
 
-        body.section(RelayLang.text("relay.groups.settings"),
-                owner ? null : RelayLang.text("relay.groups.settings.not_owner"));
-        body.toggle(RelayLang.text("relay.groups.settings.sharing"), g.sharing, owner,
-                RelayLang.text("relay.groups.settings.sharing.desc"), on -> Groups.setSharing(g, on));
-        body.toggle(RelayLang.text("relay.groups.settings.invites"), g.invites, owner,
-                RelayLang.text("relay.groups.settings.invites.desc"), on -> Groups.setInvites(g, on));
+        // The group's settings are the owner's to see and change; no one else is shown them.
+        if (owner) {
+            body.section(RelayLang.text("relay.groups.settings"));
+            body.toggle(RelayLang.text("relay.groups.settings.sharing"), g.sharing, true,
+                    RelayLang.text("relay.groups.settings.sharing.desc"), on -> Groups.setSharing(g, on));
+            body.toggle(RelayLang.text("relay.groups.settings.invites"), g.invites, true,
+                    RelayLang.text("relay.groups.settings.invites.desc"), on -> Groups.setInvites(g, on));
+        }
 
         if (owner || g.invites) {
             body.section(RelayLang.text("relay.groups.invite"));

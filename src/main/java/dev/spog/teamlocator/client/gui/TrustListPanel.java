@@ -279,14 +279,15 @@ public final class TrustListPanel {
     static void drawButton(SporeConfigScreen<?>.Body body, int x, int top, int width, Component label,
                            Tone tone, Runnable onPress) {
         boolean hovered = SporeDraw.inside(body.mouseX(), body.mouseY(), x, top, width, SporeTheme.CONTROL_H);
-        int fill = !hovered ? SporeTheme.BUTTON_FILL : switch (tone) {
-            case DANGER -> SporeTheme.DANGER_FILL_HOVER;
-            case GO -> SporeTheme.GO_FILL_HOVER;
-            case PLAIN -> SporeTheme.BUTTON_FILL_HOVER;
+        // Tinted in their colour at rest, strongly filled and lit at the edge under the pointer.
+        int fill = switch (tone) {
+            case DANGER -> hovered ? SporeTheme.DANGER_FILL_HOVER : SporeTheme.DANGER_FILL;
+            case GO -> hovered ? SporeTheme.GO_FILL_HOVER : SporeTheme.GO_FILL;
+            case PLAIN -> hovered ? SporeTheme.BUTTON_FILL_HOVER : SporeTheme.BUTTON_FILL;
         };
         int border = switch (tone) {
-            case DANGER -> SporeTheme.DANGER_BORDER;
-            case GO -> SporeTheme.GO_BORDER;
+            case DANGER -> hovered ? SporeTheme.DANGER_TEXT : SporeTheme.DANGER_BORDER;
+            case GO -> hovered ? SporeTheme.GO_TEXT : SporeTheme.GO_BORDER;
             case PLAIN -> hovered ? SporeTheme.CONTROL_BORDER_ACTIVE : SporeTheme.CONTROL_BORDER;
         };
         int text = switch (tone) {

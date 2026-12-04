@@ -491,7 +491,9 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
             }
             gfx.disableScissor();
         }
-        SporeDraw.scrollbar(gfx, boxRight - 4, listTop + 2, viewHeight, contentHeight, scroll);
+        // A pixel clear of the box's border, and kept off its rounded corners at either end.
+        SporeDraw.scrollbar(gfx, boxRight - 5, listTop + 3, listBottom - listTop - 6, viewHeight,
+                contentHeight, scroll);
 
         // ---- the foot: the group's mute, and leaving
         int footTop = listBottom + (CARD_FOOTER - SporeTheme.CONTROL_H) / 2;

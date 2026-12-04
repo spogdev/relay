@@ -9,6 +9,7 @@ import dev.spog.spore.ui.theme.SporeDraw;
 import dev.spog.spore.ui.theme.SporeTheme;
 import dev.spog.spore.ui.widget.SporeSwitch;
 import dev.spog.spore.ui.widget.SporeTextBox;
+import dev.spog.teamlocator.TeamLocatorConstants;
 import dev.spog.teamlocator.client.RelayLang;
 import dev.spog.teamlocator.client.TeamLocatorClient;
 import dev.spog.teamlocator.client.config.TeamConfig;
@@ -24,7 +25,10 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.multiplayer.PlayerInfo;
+import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
+import net.minecraft.util.Util;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -41,9 +45,9 @@ import java.util.UUID;
  * group the player is in, under a heading per server.
  *
  * <p>Each group is a card: its name, how many members are on its server now, a scrolling list of
- * members with Mute and Sharing switches, and Mute and Leave at its foot. Everything else -- the
- * owner's settings, renaming, kicking, handing the group on -- is on a right-click menu, on the
- * card or on a member; renaming is also a double click on the name.
+ * members with Mute and Sharing switches, and Mute and Leave at its foot. The cog by the online
+ * count opens the group's settings; a double click on the name renames it, for its owner; and a
+ * right click on a member gives a nickname, hands the group on, or kicks.
  */
 @Environment(EnvType.CLIENT)
 public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
@@ -74,6 +78,11 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
     private static final int CARD_FOOTER = 28;
     private static final int CARD_GAP = 10;
     private static final int ONLINE_DOT = 0xFF55E05A;
+    private static final Identifier COG =
+            Identifier.fromNamespaceAndPath(TeamLocatorConstants.MOD_ID, "textures/cog.png");
+    private static final int COG_SIZE = 16;
+    /** How long a line at the top of the Groups tab stays. */
+    private static final long STATUS_MILLIS = 4000;
 
     private final TeamConfig config;
     /** Opened from the multiplayer screen: every group, under its server, and no new ones. */
@@ -82,11 +91,15 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
     private final SporeTextBox createName;
     private final SporeTextBox inviteName;
     private final SporeTextBox renameBox;
+    private final SporeTextBox nickBox;
 
     /** The group whose settings page is showing, or null for the cards. */
     private String settingsFor;
     /** The group whose name is being edited, or null. */
     private String renaming;
+    /** The member being given a nickname, and the group whose row it is in; or null. */
+    private String nicknaming;
+    private String nicknamingIn;
     /** How far each card's member list is scrolled, in pixels. */
     private final Map<String, Integer> memberScroll = new HashMap<>();
 
@@ -108,6 +121,7 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
     /** The last thing to tell the player on the Groups tab, and its colour. */
     private Component status;
     private int statusColor;
+    private long statusUntil;
 
     public RelayMenuScreen(Screen parent, TeamConfig config, boolean everyServer, Tab initial) {
         super(parent, RelayLang.text("relay.menu.title"), Tab.values(), initial);
@@ -126,6 +140,9 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
         renameBox = new SporeTextBox(font, 120, RelayLang.text("relay.groups.rename"), v -> {
         });
         renameBox.setMaxLength(24);
+        nickBox = new SporeTextBox(font, 120, RelayLang.text("relay.groups.menu.nickname"), v -> {
+        });
+        nickBox.setMaxLength(24);
     }
 
     /** The in-game popup, opened by the keybind. */
@@ -140,6 +157,7 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
         register(createName);
         register(inviteName);
         register(renameBox);
+        register(nickBox);
     }
 
     @Override
@@ -178,6 +196,16 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
         return renaming;
     }
 
+    /** The member being nicknamed, or null, for the client gametest. */
+    public String nicknamingForTest() {
+        return nicknaming;
+    }
+
+    /** The lines of the last right-click menu opened, for the client gametest. */
+    public List<String> lastMenuForTest() {
+        return lastMenu;
+    }
+
     /** Closes an open right-click menu, for the client gametest. */
     public void closeMenuForTest() {
         closeMenu();
@@ -204,6 +232,7 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
     protected void onTabChanged(Tab tab) {
         settingsFor = null;
         renaming = null;
+        nicknaming = null;
     }
 
     @Override
@@ -231,15 +260,23 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
     private void say(Component text, int color) {
         status = text;
         statusColor = color;
+        statusUntil = Util.getMillis() + STATUS_MILLIS;
+    }
+
+    /** The line at the top of the tab, until it has been up long enough to be read. */
+    private void drawStatus(Body body) {
+        if (status == null || Util.getMillis() > statusUntil) {
+            status = null;
+            return;
+        }
+        body.graphics().text(body.font(), status, body.x(), body.y(), statusColor, false);
+        body.advance(body.font().lineHeight + 8);
     }
 
     // ------------------------------------------------------------ the cards
 
     private void drawGroups(Body body) {
-        if (status != null) {
-            body.graphics().text(body.font(), status, body.x(), body.y(), statusColor, false);
-            body.advance(body.font().lineHeight + 8);
-        }
+        drawStatus(body);
         drawInvites(body);
 
         if (everyServer) {
@@ -385,16 +422,13 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
                 onlineCount > 0 ? ONLINE_DOT : SporeTheme.MUTED_COLOR);
         gfx.text(font, onlineText, onlineLeft + 19, nameTop + 6, SporeTheme.LABEL_COLOR, false);
 
-        int cogLeft = onlineLeft - 4 - SporeTheme.CONTROL_H;
-        boolean cogHovered = SporeDraw.inside(body.mouseX(), body.mouseY(), cogLeft, nameTop,
-                SporeTheme.CONTROL_H, SporeTheme.CONTROL_H);
-        SporeDraw.roundedPanel(gfx, cogLeft, nameTop, cogLeft + SporeTheme.CONTROL_H,
-                nameTop + SporeTheme.CONTROL_H, SporeTheme.CONTROL_RADIUS,
-                cogHovered ? SporeTheme.BUTTON_FILL_HOVER : SporeTheme.CONTROL_FILL,
-                cogHovered ? SporeTheme.CONTROL_BORDER_ACTIVE : SporeTheme.CONTROL_BORDER);
-        drawCog(gfx, cogLeft + SporeTheme.CONTROL_H / 2, nameTop + SporeTheme.CONTROL_H / 2,
-                cogHovered ? SporeTheme.TITLE_COLOR : SporeTheme.LABEL_COLOR);
-        body.addZone(new Zone(cogLeft, nameTop, cogLeft + SporeTheme.CONTROL_H, nameTop + SporeTheme.CONTROL_H,
+        // The settings cog: the icon alone, a shade brighter under the pointer.
+        int cogLeft = onlineLeft - 6 - COG_SIZE;
+        int cogTop = nameTop + (SporeTheme.CONTROL_H - COG_SIZE) / 2;
+        boolean cogHovered = SporeDraw.inside(mx, my, cogLeft, cogTop, COG_SIZE, COG_SIZE);
+        gfx.blit(RenderPipelines.GUI_TEXTURED, COG, cogLeft, cogTop, 0, 0, COG_SIZE, COG_SIZE,
+                COG_SIZE, COG_SIZE, cogHovered ? 0xFFFFFFFF : 0xFFC8C8C8);
+        body.addZone(new Zone(cogLeft, cogTop, cogLeft + COG_SIZE, cogTop + COG_SIZE,
                 () -> settingsFor = g.id, CursorTypes.POINTING_HAND));
 
         // ---- the members, scrolling inside their own box, under their columns' names
@@ -454,28 +488,6 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
         body.advance(bottom - top + CARD_GAP);
     }
 
-    /**
-     * A settings cog centred on {@code cx, cy}: a ring with eight teeth and a hole, drawn a pixel
-     * at a time so it needs no texture.
-     */
-    private static void drawCog(GuiGraphicsExtractor gfx, int cx, int cy, int color) {
-        for (int dy = -6; dy <= 6; dy++) {
-            for (int dx = -6; dx <= 6; dx++) {
-                double x = dx;
-                double y = dy;
-                double r = Math.sqrt(x * x + y * y);
-                double a = Math.atan2(y, x);
-                // Eight teeth: within a narrow band of each eighth of a turn.
-                double toTooth = Math.abs(((a / (Math.PI / 4)) % 1 + 1) % 1 - 0.5);
-                boolean ring = r >= 2.2 && r <= 4.6;
-                boolean tooth = r > 4.6 && r <= 6.2 && toTooth > 0.28;
-                if (ring || tooth) {
-                    gfx.fill(cx + dx, cy + dy, cx + dx + 1, cy + dy + 1, color);
-                }
-            }
-        }
-    }
-
     /** A column's name, centred over a switch drawn at {@code switchX}. */
     private static void heading(Body body, Component text, int switchX, int y) {
         int w = body.font().width(text);
@@ -514,10 +526,22 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
             gfx.fill(boxLeft + 1, rowTop, boxRight - 1, rowTop + MEMBER_ROW, SporeTheme.ROW_HOVER);
         }
         boolean on = online.contains(id);
-        int end = TrustListPanel.drawFaceAndName(gfx, body.font(), id, m.name, boxLeft + 6, textY,
-                on ? SporeTheme.TITLE_COLOR : SporeTheme.MUTED_COLOR);
+        int end;
+        if (editingNick(g, m)) {
+            TrustListPanel.drawFace(gfx, id, boxLeft + 6, textY);
+            int boxX = boxLeft + 26;
+            int boxTop = rowTop + (MEMBER_ROW - SporeTheme.CONTROL_H) / 2;
+            int boxW = muteX - 10 - boxX;
+            nickBox.place(gfx, boxX, boxTop, boxW, clipTop, clipBottom, nickBox.isFocused());
+            body.addZone(new Zone(boxX, Math.max(boxTop, clipTop), boxX + boxW,
+                    Math.min(boxTop + SporeTheme.CONTROL_H, clipBottom),
+                    () -> setFocused(nickBox.widget()), CursorTypes.IBEAM));
+            end = boxX + boxW;
+        } else {
+            end = drawName(body, id, m, boxLeft + 6, textY, on);
+        }
         String tag = isSelf ? "relay.groups.you" : (m.id.equals(g.owner) ? "relay.groups.owner" : null);
-        if (tag != null) {
+        if (tag != null && !editingNick(g, m)) {
             gfx.text(body.font(), RelayLang.text(tag), end + 6, textY, SporeTheme.MUTED_COLOR, false);
         }
         int rowBottom = Math.min(rowTop + MEMBER_ROW, clipBottom);
@@ -593,6 +617,9 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
     }
 
     private void finishRename(boolean keep) {
+        if (renaming == null) {
+            return;
+        }
         Group g = renaming != null ? Groups.get(renaming) : null;
         String name = renameBox.value().trim();
         if (keep && g != null && !name.isEmpty() && !name.equals(g.name)) {
@@ -608,29 +635,62 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
     private void openMemberMenu(Group g, Group.Member m, boolean owner) {
         UUID id = safe(m);
         List<MenuItem> items = new ArrayList<>();
-        TeamConfig.TrustList list = config.activeList();
-        if (list != null) {
-            if (TeamConfig.entryIn(list, id) == null) {
-                items.add(new MenuItem(RelayLang.text("relay.groups.menu.trust"), () -> {
-                    list.trusted.add(new TrustEntry(id, m.name));
-                    saveAndSync();
-                }));
-            } else {
-                items.add(new MenuItem(RelayLang.text("relay.groups.menu.untrust"), () -> {
-                    list.trusted.removeIf(e -> id.toString().equals(e.uuid));
-                    saveAndSync();
-                }));
-            }
-        }
+        items.add(new MenuItem(RelayLang.text("relay.groups.menu.nickname"), () -> startNickname(g, m)));
         if (owner) {
-            items.add(new MenuItem(RelayLang.text("relay.groups.menu.transfer"), () ->
+            items.add(new MenuItem(RelayLang.text("relay.groups.menu.transfer"), true, () ->
                     confirm(RelayLang.text("relay.groups.transfer.confirm", m.name, g.name),
                             RelayLang.text("relay.groups.transfer"), () -> Groups.transfer(g, id))));
             items.add(new MenuItem(RelayLang.text("relay.groups.menu.kick"), true, () ->
                     confirm(RelayLang.text("relay.groups.kick.confirm", m.name, g.name),
                             RelayLang.text("relay.groups.kick"), () -> Groups.kick(g, id))));
         }
+        lastMenu = items.stream().map(item -> item.label().getString()).toList();
         openMenu(menuX, menuY, items);
+    }
+
+    /** The lines of the last menu opened, for the gametest. */
+    private List<String> lastMenu = List.of();
+
+    // ------------------------------------------------------------ nicknames
+
+    /** A member's nickname if they have one, else their name; with their face. Returns its end. */
+    private int drawName(Body body, UUID id, Group.Member m, int x, int y, boolean on) {
+        int color = on ? SporeTheme.TITLE_COLOR : SporeTheme.MUTED_COLOR;
+        String nick = config.nicknames.get(m.id);
+        return nick != null && !nick.isBlank()
+                ? TrustListPanel.drawFaceAndLabel(body.graphics(), body.font(), id, nick, x, y, color)
+                : TrustListPanel.drawFaceAndName(body.graphics(), body.font(), id, m.name, x, y, color);
+    }
+
+    private boolean editingNick(Group g, Group.Member m) {
+        return m.id.equals(nicknaming) && g.id.equals(nicknamingIn);
+    }
+
+    private void startNickname(Group g, Group.Member m) {
+        finishRename(true);
+        nicknaming = m.id;
+        nicknamingIn = g.id;
+        nickBox.setValue(config.nicknames.getOrDefault(m.id, ""));
+        setFocused(nickBox.widget());
+    }
+
+    /** Keeps what was typed, or with an empty box takes the nickname away. */
+    private void finishNickname(boolean keep) {
+        if (nicknaming == null) {
+            return;
+        }
+        if (keep) {
+            String nick = nickBox.value().trim();
+            if (nick.isEmpty()) {
+                config.nicknames.remove(nicknaming);
+            } else {
+                config.nicknames.put(nicknaming, nick);
+            }
+            config.save();
+        }
+        nicknaming = null;
+        nicknamingIn = null;
+        setFocused(null);
     }
 
     /** When and where the last left click landed, to tell a double click ourselves. */
@@ -669,7 +729,10 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
         if (renaming != null && !renameBox.widget().isMouseOver(event.x(), event.y())) {
             finishRename(true);
         }
-        long now = net.minecraft.util.Util.getMillis();
+        if (nicknaming != null && !nickBox.widget().isMouseOver(event.x(), event.y())) {
+            finishNickname(true);
+        }
+        long now = Util.getMillis();
         boolean twice = doubled || (now - lastClickMillis <= DOUBLE_CLICK_MILLIS
                 && Math.abs(event.x() - lastClickX) <= 4 && Math.abs(event.y() - lastClickY) <= 4);
         lastClickMillis = twice ? 0 : now;
@@ -718,6 +781,16 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
                 return true;
             }
         }
+        if (nicknaming != null) {
+            if (event.isEscape()) {
+                finishNickname(false);
+                return true;
+            }
+            if (event.isConfirmation()) {
+                finishNickname(true);
+                return true;
+            }
+        }
         if (event.isConfirmation()) {
             if (createName.isFocused()) {
                 createGroup();
@@ -751,36 +824,28 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
                 body.right() - SporeTheme.CARD_PADDING - body.font().width(g.serverHeading()), body.y(),
                 SporeTheme.MUTED_COLOR, false);
         body.advance(SporeTheme.ROW_HEIGHT + 6);
-        if (status != null) {
-            body.graphics().text(body.font(), status, body.x(), body.y(), statusColor, false);
-            body.advance(body.font().lineHeight + 8);
-        }
+        drawStatus(body);
 
         body.section(RelayLang.text("relay.groups.settings"),
                 owner ? null : RelayLang.text("relay.groups.settings.not_owner"));
         body.toggle(RelayLang.text("relay.groups.settings.sharing"), g.sharing, owner,
-                null, on -> Groups.setSharing(g, on));
-        body.toggle(RelayLang.text("relay.groups.settings.locked"), g.locked, owner,
-                null, on -> Groups.setLocked(g, on));
+                RelayLang.text("relay.groups.settings.sharing.desc"), on -> Groups.setSharing(g, on));
+        body.toggle(RelayLang.text("relay.groups.settings.invites"), g.invites, owner,
+                RelayLang.text("relay.groups.settings.invites.desc"), on -> Groups.setInvites(g, on));
 
-        if (owner) {
+        if (owner || g.invites) {
             body.section(RelayLang.text("relay.groups.invite"));
             body.hoverControlRow();
             body.graphics().text(body.font(), RelayLang.text("relay.groups.invite.player"), body.x(),
-                    body.controlLabelY(), g.locked ? SporeTheme.MUTED_COLOR : SporeTheme.LABEL_COLOR);
+                    body.controlLabelY(), SporeTheme.LABEL_COLOR);
             int boxX = body.controlX(130 + 5 + 65);
             int rowTop = body.y() - 4;
-            if (g.locked) {
-                body.graphics().text(body.font(), RelayLang.text("relay.groups.invite.locked"),
-                        boxX, body.controlLabelY(), SporeTheme.MUTED_COLOR, false);
-            } else {
-                inviteName.place(body.graphics(), boxX, rowTop, 130, body.viewTop(), body.viewBottom(),
-                        inviteName.isFocused());
-                body.addZone(new Zone(boxX, rowTop, boxX + 130, rowTop + SporeTheme.CONTROL_H,
-                        () -> setFocused(inviteName.widget()), CursorTypes.IBEAM));
-                TrustListPanel.drawButton(body, boxX + 135, rowTop, 65, RelayLang.text("relay.groups.invite.send"),
-                        false, () -> invite(g));
-            }
+            inviteName.place(body.graphics(), boxX, rowTop, 130, body.viewTop(), body.viewBottom(),
+                    inviteName.isFocused());
+            body.addZone(new Zone(boxX, rowTop, boxX + 130, rowTop + SporeTheme.CONTROL_H,
+                    () -> setFocused(inviteName.widget()), CursorTypes.IBEAM));
+            TrustListPanel.drawButton(body, boxX + 135, rowTop, 65, RelayLang.text("relay.groups.invite.send"),
+                    false, () -> invite(g));
             body.advance(SporeTheme.ROW_HEIGHT + 4);
             for (Group.Member m : g.invited) {
                 UUID id = safe(m);
@@ -791,14 +856,16 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
                         body.y(), SporeTheme.LABEL_COLOR);
                 body.graphics().text(body.font(), RelayLang.text("relay.groups.invited"), end + 6, body.y(),
                         SporeTheme.MUTED_COLOR, false);
-                TrustListPanel.drawButton(body, body.controlX(70), body.y() - 4, 70,
-                        RelayLang.text("relay.groups.invite.cancel"), true, () -> Groups.uninvite(g, id));
+                if (owner) {
+                    TrustListPanel.drawButton(body, body.controlX(70), body.y() - 4, 70,
+                            RelayLang.text("relay.groups.invite.cancel"), true, () -> Groups.uninvite(g, id));
+                }
                 body.advance(SporeTheme.ROW_HEIGHT);
             }
         }
 
         body.section(RelayLang.text("relay.groups.members", g.members.size()),
-                owner ? RelayLang.text("relay.groups.members.hint") : null);
+                RelayLang.text("relay.groups.members.hint"));
         Set<UUID> online = Groups.online(g.id);
         for (Group.Member m : ordered(g, online)) {
             UUID id = safe(m);
@@ -806,8 +873,19 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
                 body.highlightRow();
             }
             boolean on = online.contains(id);
-            int end = TrustListPanel.drawFaceAndName(body.graphics(), body.font(), id, m.name, body.x(),
-                    body.y(), on ? SporeTheme.TITLE_COLOR : SporeTheme.MUTED_COLOR);
+            int end;
+            if (editingNick(g, m)) {
+                TrustListPanel.drawFace(body.graphics(), id, body.x(), body.y());
+                int boxX = body.x() + 20;
+                int boxTop = body.y() - 4;
+                nickBox.place(body.graphics(), boxX, boxTop, 130, body.viewTop(), body.viewBottom(),
+                        nickBox.isFocused());
+                body.addZone(new Zone(boxX, boxTop, boxX + 130, boxTop + SporeTheme.CONTROL_H,
+                        () -> setFocused(nickBox.widget()), CursorTypes.IBEAM));
+                end = boxX + 130;
+            } else {
+                end = drawName(body, id, m, body.x(), body.y(), on);
+            }
             String tag = id != null && id.equals(Groups.self()) ? "relay.groups.you"
                     : (m.id.equals(g.owner) ? "relay.groups.owner" : null);
             if (tag != null) {

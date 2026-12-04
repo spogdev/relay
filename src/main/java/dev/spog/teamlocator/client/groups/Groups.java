@@ -150,8 +150,8 @@ public final class Groups {
         send("group-settings", "group", g.id, "sharing", on);
     }
 
-    public static void setLocked(Group g, boolean on) {
-        send("group-settings", "group", g.id, "locked", on);
+    public static void setInvites(Group g, boolean on) {
+        send("group-settings", "group", g.id, "invites", on);
     }
 
     public static void invite(Group g, UUID player, String name) {

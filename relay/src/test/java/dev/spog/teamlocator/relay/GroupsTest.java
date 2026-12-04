@@ -243,17 +243,27 @@ class GroupsTest {
     }
 
     @Test
-    void aLockedGroupTakesNoInvites() throws Exception {
+    void membersInviteUnlessTheOwnerTurnsInvitesOff() throws Exception {
         start();
         Client alice = connect("alice");
-        connect("bob");
-        alice.send("group-create", "name", "Base", "label", "");
-        String id = alice.latestGroup().get("id").getAsString();
-        alice.send("group-settings", "group", id, "locked", true, "sharing", false);
-        assertNotNull(alice.await("group-state", o -> o.getAsJsonObject("group").get("locked").getAsBoolean()
+        Client bob = connect("bob");
+        Client carol = connect("carol");
+        Client dave = connect("dave");
+        String id = groupOf(alice, bob);
+        assertTrue(alice.latestGroup().get("invites").getAsBoolean(), "invites are on to begin with");
+
+        bob.send("group-invite", "group", id, "player", uuidOf("carol"), "name", "carol");
+        assertNotNull(carol.await("group-invites", o -> !o.getAsJsonArray("invites").isEmpty()),
+                "a member may invite while invites are on");
+
+        alice.send("group-settings", "group", id, "invites", false, "sharing", false);
+        assertNotNull(alice.await("group-state", o -> !o.getAsJsonObject("group").get("invites").getAsBoolean()
                 && !o.getAsJsonObject("group").get("sharing").getAsBoolean()));
-        alice.send("group-invite", "group", id, "player", uuidOf("bob"), "name", "bob");
-        assertNotNull(alice.await("group-error", o -> o.get("reason").getAsString().equals("locked")));
+        bob.send("group-invite", "group", id, "player", uuidOf("dave"), "name", "dave");
+        assertNotNull(bob.await("group-error", o -> o.get("reason").getAsString().equals("owner-invites")));
+        alice.send("group-invite", "group", id, "player", uuidOf("dave"), "name", "dave");
+        assertNotNull(dave.await("group-invites", o -> !o.getAsJsonArray("invites").isEmpty()),
+                "the owner still may");
     }
 
     @Test

@@ -364,6 +364,18 @@ public class TeamConfig {
         return p;
     }
 
+    /**
+     * What this player calls other players, by UUID, in place of their account name in the group
+     * cards. Theirs alone, like {@link #groupPrefs}: no one else sees them.
+     */
+    public java.util.Map<String, String> nicknames = new java.util.HashMap<>();
+
+    /** The nickname given to {@code player}, or their own name if they have none. */
+    public String displayName(String player, String name) {
+        String nick = player != null ? nicknames.get(player) : null;
+        return nick != null && !nick.isBlank() ? nick : name;
+    }
+
     // ---- persistence ----
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private static final Path PATH =
@@ -389,7 +401,7 @@ public class TeamConfig {
 
     /** What {@link #resetSettings} leaves alone: the trust lists, and which one is in use. */
     private static final java.util.Set<String> KEPT_ON_RESET =
-            java.util.Set.of("global", "servers", "serverModes", "activeMode", "groupPrefs");
+            java.util.Set.of("global", "servers", "serverModes", "activeMode", "groupPrefs", "nicknames");
 
     /**
      * Every setting back to its default, keeping the trust lists. Copies each saved field from a
@@ -427,6 +439,7 @@ public class TeamConfig {
         if (activeMode == null) activeMode = Mode.GLOBAL;
         if (serverModes == null) serverModes = new java.util.HashMap<>();
         if (groupPrefs == null) groupPrefs = new java.util.HashMap<>();
+        if (nicknames == null) nicknames = new java.util.HashMap<>();
         serverModes.values().removeIf(java.util.Objects::isNull);
         if (pathFindingMode == null) pathFindingMode = PathFindingMode.KEYBIND;
         if (pathPearls == null) pathPearls = PathPearls.AUTO;

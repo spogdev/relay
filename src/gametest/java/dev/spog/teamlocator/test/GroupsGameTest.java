@@ -135,6 +135,33 @@ public class GroupsGameTest implements FabricClientGameTest {
                 context.waitTicks(2);
                 context.runOnClient(client -> check(menu.renamingForTest() == null, "Escape stops renaming"));
 
+                // A real right click on a member opens their menu; its first line gives a nickname.
+                context.getInput().setCursorPos(300, 246);
+                context.getInput().pressMouse(com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_RIGHT);
+                context.waitTicks(2);
+                context.runOnClient(client -> check(
+                        menu.lastMenuForTest().equals(java.util.List.of("Nickname", "Transfer Ownership", "Kick")),
+                        "a right click on a member opens Nickname, Transfer Ownership, Kick; got "
+                                + menu.lastMenuForTest()));
+                context.takeScreenshot("relay-groups-right-click");
+                context.getInput().setCursorPos(310, 254);
+                context.getInput().pressMouse(com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT);
+                context.waitTicks(2);
+                context.runOnClient(client -> check(NOTCH.toString().equals(menu.nicknamingForTest()),
+                        "Nickname puts a box in the member's row, got " + menu.nicknamingForTest()));
+                context.getInput().typeChars("Boss");
+                context.waitTicks(1);
+                context.takeScreenshot("relay-groups-nickname");
+                context.getInput().pressKey(com.mojang.blaze3d.platform.InputConstants.KEY_RETURN);
+                context.waitTicks(2);
+                context.runOnClient(client -> {
+                    check("Boss".equals(TeamLocatorClient.CONFIG.nicknames.get(NOTCH.toString())),
+                            "Enter keeps the nickname");
+                    check(menu.nicknamingForTest() == null, "and closes the box");
+                });
+                context.takeScreenshot("relay-groups-nicknamed");
+                context.runOnClient(client -> TeamLocatorClient.CONFIG.nicknames.remove(NOTCH.toString()));
+
                 context.runOnClient(client -> menu.openMemberMenuForTest("a1", "Dinnerbone", 330, 200));
                 context.waitTicks(2);
                 context.takeScreenshot("relay-groups-member-menu");

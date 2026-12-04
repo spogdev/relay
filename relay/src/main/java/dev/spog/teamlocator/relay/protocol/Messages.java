@@ -573,8 +573,8 @@ public final class Messages {
     //   group-sync {known: {id: rev}}          after auth-ok, the revisions it has cached
     //   group-create {name, label}             on the sender's current server
     //   group-rename {group, name}             owner only
-    //   group-settings {group, sharing, locked} owner only; either may be absent
-    //   group-invite {group, player, name}     owner only
+    //   group-settings {group, sharing, invites} owner only; either may be absent
+    //   group-invite {group, player, name}     owner, or any member while invites is on
     //   group-uninvite {group, player}         owner only
     //   group-answer {group, accept}           the invitee
     //   group-kick {group, player}             owner only
@@ -593,8 +593,8 @@ public final class Messages {
         public String owner;
         /** Whether members share coordinates with each other, or only pings and chat. */
         public boolean sharing;
-        /** Whether it takes no new members. */
-        public boolean locked;
+        /** Whether any member may invite; if not, only the owner may. */
+        public boolean invites;
         public List<GroupMember> members;
         /** Players invited and not yet answered. */
         public List<GroupMember> invited;

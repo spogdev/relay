@@ -300,24 +300,38 @@ public final class TrustListPanel {
     static int drawFaceAndName(net.minecraft.client.gui.GuiGraphicsExtractor graphics,
                                net.minecraft.client.gui.Font font, UUID id, String stored, int x, int y,
                                int color) {
-        PlayerSkin skin;
         String name = stored != null ? stored : (id != null ? id.toString().substring(0, 8) : "?");
         Minecraft mc = Minecraft.getInstance();
         if (id != null && mc.getConnection() != null) {
             PlayerInfo info = mc.getConnection().getPlayerInfo(id);
-            skin = Skins.of(mc, id);
             if (info != null) {
                 name = info.getProfile().name();
             }
+        }
+        return drawFaceAndLabel(graphics, font, id, name, x, y, color);
+    }
+
+    /** A player's face with {@code label} beside it as given -- a nickname, say. Returns its end. */
+    static int drawFaceAndLabel(net.minecraft.client.gui.GuiGraphicsExtractor graphics,
+                                net.minecraft.client.gui.Font font, UUID id, String label, int x, int y,
+                                int color) {
+        drawFace(graphics, id, x, y);
+        graphics.text(font, Component.literal(label), x + 20, y, color, false);
+        return x + 20 + font.width(label);
+    }
+
+    /** A player's face, centred on the switches' centre line, y + 3.5. */
+    static void drawFace(net.minecraft.client.gui.GuiGraphicsExtractor graphics, UUID id, int x, int y) {
+        Minecraft mc = Minecraft.getInstance();
+        PlayerSkin skin;
+        if (id != null && mc.getConnection() != null) {
+            skin = Skins.of(mc, id);
         } else if (id != null) {
             skin = DefaultPlayerSkin.get(id);
         } else {
             skin = DefaultPlayerSkin.getDefaultSkin();
         }
-        // Centred on the switches' centre line, y + 3.5.
         PlayerFaceExtractor.extractRenderState(graphics, skin, x, y - 3, 14);
-        graphics.text(font, Component.literal(name), x + 20, y, color, false);
-        return x + 20 + font.width(name);
     }
 
     private List<TrustEntry> currentList() {

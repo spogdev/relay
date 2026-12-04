@@ -20,8 +20,8 @@ public final class Group {
     public String owner;
     /** Whether members share coordinates with each other by default, or only pings and chat. */
     public boolean sharing = true;
-    /** Whether the group takes no new members. */
-    public boolean locked;
+    /** Whether any member may invite; if not, only the owner may. */
+    public boolean invites = true;
     public List<Member> members = new ArrayList<>();
     /** Invited and not yet answered. */
     public List<Member> invited = new ArrayList<>();

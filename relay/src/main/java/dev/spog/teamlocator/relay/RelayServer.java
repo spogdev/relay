@@ -333,7 +333,7 @@ public final class RelayServer extends WebSocketServer {
             case "group-rename" -> groups.rename(session, group, sanitize(str(obj, "name"), Groups.MAX_NAME));
             case "group-settings" -> groups.settings(session, group,
                     obj.has("sharing") ? obj.get("sharing").getAsBoolean() : null,
-                    obj.has("locked") ? obj.get("locked").getAsBoolean() : null);
+                    obj.has("invites") ? obj.get("invites").getAsBoolean() : null);
             case "group-invite" -> groups.invite(session, group, UUID.fromString(str(obj, "player")),
                     sanitize(str(obj, "name"), 16));
             case "group-uninvite" -> groups.uninvite(session, group, UUID.fromString(str(obj, "player")));

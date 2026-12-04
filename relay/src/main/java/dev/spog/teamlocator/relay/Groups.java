@@ -58,7 +58,8 @@ final class Groups {
     static final int MAX_INVITES_PER_PLAYER = 25;
 
     private static final byte FLAG_SHARING = 1;
-    private static final byte FLAG_LOCKED = 2;
+    /** Only the owner may invite. The bit a group that "takes no new members" used to set. */
+    private static final byte FLAG_OWNER_INVITES = 2;
 
     static final class Group {
         final long id;
@@ -68,7 +69,8 @@ final class Groups {
         final String label;
         UUID owner;
         boolean sharing = true;
-        boolean locked;
+        /** Whether only the owner may invite; otherwise any member may. */
+        boolean ownerInvitesOnly;
         /** Members in joining order, the owner among them, each with the name they last had. */
         final LinkedHashMap<UUID, String> members = new LinkedHashMap<>();
         /** Players invited and not yet answered, with the name the owner gave. */
@@ -156,7 +158,8 @@ final class Groups {
         changed(g);
     }
 
-    synchronized void settings(Session s, String groupId, Boolean sharing, Boolean locked) {
+    /** {@code invites}: whether every member may invite, or only the owner. */
+    synchronized void settings(Session s, String groupId, Boolean sharing, Boolean invites) {
         Group g = owned(s, groupId);
         if (g == null) {
             return;
@@ -164,19 +167,21 @@ final class Groups {
         if (sharing != null) {
             g.sharing = sharing;
         }
-        if (locked != null) {
-            g.locked = locked;
+        if (invites != null) {
+            g.ownerInvitesOnly = !invites;
         }
         changed(g);
     }
 
+    /** The owner invites, or any member while the group lets them. */
     synchronized void invite(Session s, String groupId, UUID player, String name) {
-        Group g = owned(s, groupId);
-        if (g == null || g.members.containsKey(player) || g.invites.containsKey(player)) {
+        Group g = byId.get(parseId(groupId));
+        if (g == null || !g.members.containsKey(s.uuid())
+                || g.members.containsKey(player) || g.invites.containsKey(player)) {
             return;
         }
-        if (g.locked) {
-            error(s, "locked");
+        if (g.ownerInvitesOnly && !s.uuid().equals(g.owner)) {
+            error(s, "owner-invites");
             return;
         }
         if (g.members.size() + g.invites.size() >= MAX_MEMBERS || g.invites.size() >= MAX_INVITES) {
@@ -386,7 +391,7 @@ final class Groups {
         info.label = g.label;
         info.owner = g.owner.toString();
         info.sharing = g.sharing;
-        info.locked = g.locked;
+        info.invites = !g.ownerInvitesOnly;
         info.members = members(g.members);
         info.invited = members(g.invites);
         return new Messages.GroupState(info);
@@ -469,7 +474,7 @@ final class Groups {
                     d.writeUTF(g.name);
                     d.writeUTF(g.server);
                     d.writeUTF(g.label);
-                    d.writeByte((g.sharing ? FLAG_SHARING : 0) | (g.locked ? FLAG_LOCKED : 0));
+                    d.writeByte((g.sharing ? FLAG_SHARING : 0) | (g.ownerInvitesOnly ? FLAG_OWNER_INVITES : 0));
                     writeUuid(d, g.owner);
                     writePlayers(d, g.members);
                     writePlayers(d, g.invites);
@@ -508,7 +513,7 @@ final class Groups {
                 g.rev = rev;
                 int flags = d.readUnsignedByte();
                 g.sharing = (flags & FLAG_SHARING) != 0;
-                g.locked = (flags & FLAG_LOCKED) != 0;
+                g.ownerInvitesOnly = (flags & FLAG_OWNER_INVITES) != 0;
                 g.owner = readUuid(d);
                 readPlayers(d, g.members);
                 readPlayers(d, g.invites);

@@ -163,11 +163,12 @@ public final class PingRenderer {
     }
 
     public static void register() {
-        // After translucent TERRAIN, not features: water is translucent terrain and renders in a
-        // later pass than AFTER_TRANSLUCENT_FEATURES, so drawing there let water cover the marker.
-        // This hook runs once every terrain layer — water included — is down, so a see-through ping
-        // composites over it as intended.
-        LevelRenderEvents.AFTER_TRANSLUCENT_TERRAIN.register(context -> {
+        // Submitted with the rest of the frame's features, not from a later pass: text submitted
+        // after the frame's submits are collected -- AFTER_TRANSLUCENT_TERRAIN, as this was -- is
+        // never prepared, and drawing it crashed the game in the graphics driver. See-through
+        // layers are drawn in their own phase after the terrain, water included, so the markers
+        // still show over water.
+        LevelRenderEvents.COLLECT_SUBMITS.register(context -> {
             var config = TeamLocatorClient.CONFIG;
             if (!config.showPings) {
                 return;
@@ -390,9 +391,11 @@ public final class PingRenderer {
         matrices.pushPose();
         matrices.translate(textLeft + textNudgeX, textY + h, 0.0f); // +h: baseline at glyph bottom
         matrices.scale(TEXT_SCALE, -TEXT_SCALE, TEXT_SCALE); // -Y: text y grows downward
+        // The ints are light, colour, background, outline. An outline colour other than 0 sends
+        // the text down the outlined-glyph path, which crashed the game in the driver.
         collector.submitText(matrices, 0.0f, 0.0f,
                 net.minecraft.network.chat.Component.literal(text).getVisualOrderText(),
-                false, glyphMode(), 0, textArgb, 0, FULL_BRIGHT);
+                false, glyphMode(), FULL_BRIGHT, textArgb, 0, 0);
         matrices.popPose();
     }
 

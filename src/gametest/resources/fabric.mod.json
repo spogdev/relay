@@ -17,7 +17,8 @@
       "dev.spog.teamlocator.test.TrustListGameTest",
       "dev.spog.teamlocator.test.PathFindingGameTest",
       "dev.spog.teamlocator.test.TestPlayerGameTest",
-      "dev.spog.teamlocator.test.GroupsGameTest"
+      "dev.spog.teamlocator.test.GroupsGameTest",
+      "dev.spog.teamlocator.test.PingRenderGameTest"
     ]
   },
   "depends": {

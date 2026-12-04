@@ -252,5 +252,7 @@
   "relay.config.invites_from.mutual.desc": "Only invites to groups on a server you have played on",
   "relay.config.invites_from.no_one": "No one",
   "relay.menu.tab.invites": "Invites",
-  "relay.groups.invites.none": "No invites right now"
+  "relay.groups.invites.none": "No invites right now",
+  "relay.groups.chat.loading": "Loading messages...",
+  "relay.groups.chat.older": "Scroll up for older messages"
 }

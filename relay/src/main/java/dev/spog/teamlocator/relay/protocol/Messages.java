@@ -581,7 +581,9 @@ public final class Messages {
     //   group-transfer {group, player}         owner only
     //   group-leave {group}
     //   group-chat {group, text}               a member; sent on to the other members as
-    //                                          group-chat {group, from, name, text}
+    //                                          group-chat {group, from, name, text, seq, at}
+    //   group-history {group, before?}         a member; a page of older lines comes back as
+    //                                          group-history {group, before, lines, more}
 
     /** One group as a member caches it. Ids are hex, so a JSON number cannot round them. */
     public static final class GroupInfo {
@@ -667,12 +669,51 @@ public final class Messages {
         public String from;
         public String name;
         public String text;
+        /** Its place in the group's history, and when the relay took it, in epoch millis. */
+        public long seq;
+        public long at;
 
-        public GroupChat(String group, String from, String name, String text) {
+        public GroupChat(String group, String from, String name, String text, long seq, long at) {
             this.group = group;
             this.from = from;
             this.name = name;
             this.text = text;
+            this.seq = seq;
+            this.at = at;
+        }
+    }
+
+    /** A page of a group's chat history, oldest first, for a {@code group-history} request. */
+    public static final class GroupHistory {
+        public String type = "group-history";
+        public String group;
+        /** The request's {@code before}, or null for the newest page. */
+        public Long before;
+        public java.util.List<Line> lines;
+        /** Whether anything older is left to ask for. */
+        public boolean more;
+
+        public static final class Line {
+            public long seq;
+            public long at;
+            public String from;
+            public String name;
+            public String text;
+
+            public Line(long seq, long at, String from, String name, String text) {
+                this.seq = seq;
+                this.at = at;
+                this.from = from;
+                this.name = name;
+                this.text = text;
+            }
+        }
+
+        public GroupHistory(String group, Long before, java.util.List<Line> lines, boolean more) {
+            this.group = group;
+            this.before = before;
+            this.lines = lines;
+            this.more = more;
         }
     }
 

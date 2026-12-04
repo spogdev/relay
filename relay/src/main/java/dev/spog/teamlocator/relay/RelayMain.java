@@ -45,6 +45,16 @@ public final class RelayMain {
         }
 
         RelayServer server = new RelayServer(new InetSocketAddress(host, port));
+        // Group chat past the newest lines kept here goes to a Discord channel, a thread per group.
+        String discordToken = System.getenv("RELAY_DISCORD_TOKEN");
+        String discordChannel = System.getenv("RELAY_DISCORD_CHANNEL");
+        if (discordToken != null && !discordToken.isBlank() && discordChannel != null && !discordChannel.isBlank()) {
+            server.archiveChatTo(new DiscordArchive(discordToken.trim(), discordChannel.trim()));
+            LOG.info("Archiving old group chat to Discord channel {}", discordChannel.trim());
+        } else {
+            LOG.warn("No RELAY_DISCORD_TOKEN and RELAY_DISCORD_CHANNEL: group chat past the newest {} lines "
+                    + "of a group waits here, up to a limit, until they are set.", RelayServer.CHAT_KEPT);
+        }
         server.storeGroupsIn(dataDir.resolve("groups.bin"));
         if (dashboardSecret == null || dashboardSecret.isBlank()) {
             LOG.warn("No dashboard secret set: the relay is open to everyone and has no moderation. "

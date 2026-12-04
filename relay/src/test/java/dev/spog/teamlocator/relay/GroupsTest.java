@@ -358,5 +358,15 @@ class GroupsTest {
         Thread.sleep(300);
         assertFalse(alice.saw("group-chat"), "the sender doesn't hear itself, nor does an outsider get through");
         assertFalse(carol.saw("group-chat"));
+        assertEquals(1, heard.get("seq").getAsLong(), "the first line of the group's history");
+
+        bob.send("group-history", "group", id);
+        JsonObject history = bob.await("group-history", o -> true);
+        assertNotNull(history, "a member gets the history");
+        assertEquals(1, history.getAsJsonArray("lines").size());
+        assertEquals("hello team", history.getAsJsonArray("lines").get(0).getAsJsonObject().get("text").getAsString());
+        carol.send("group-history", "group", id);
+        Thread.sleep(300);
+        assertFalse(carol.saw("group-history"), "an outsider gets none");
     }
 }

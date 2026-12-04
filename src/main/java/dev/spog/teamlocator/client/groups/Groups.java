@@ -49,12 +49,19 @@ public final class Groups {
     public record Invite(String group, String name, String label, String server, String from) {
     }
 
-    /** One chat message in a group: who sent it, by UUID and name, and when. */
-    public record ChatLine(UUID from, String name, String text, long at) {
+    /**
+     * One chat message in a group: its place in the group's history (-1 for one sent from here,
+     * until the history is loaded again), who sent it, by UUID and name, and when.
+     */
+    public record ChatLine(long seq, UUID from, String name, String text, long at) {
     }
 
-    /** How many messages each group's chat keeps; older ones drop off the top. */
-    private static final int CHAT_KEPT = 200;
+    /** How many messages each group's chat keeps here; older ones drop off the top. */
+    private static final int CHAT_KEPT = 1000;
+    /** Groups whose history has older lines on the relay than are loaded here. */
+    private static final Set<String> chatMore = ConcurrentHashMap.newKeySet();
+    /** Groups with a history request out. */
+    private static final Set<String> chatLoading = ConcurrentHashMap.newKeySet();
 
     private static final Map<String, Group> groups = new ConcurrentHashMap<>();
     /** Each group's chat since the game started. Not saved: the relay doesn't store it either. */
@@ -135,6 +142,43 @@ public final class Groups {
     public static List<ChatLine> chat(String group) {
         List<ChatLine> lines = chats.get(group);
         return lines == null ? List.of() : List.copyOf(lines);
+    }
+
+    /** Whether the relay has older lines of the group's chat than are loaded. */
+    public static boolean chatHasMore(String group) {
+        return chatMore.contains(group);
+    }
+
+    public static boolean chatLoading(String group) {
+        return chatLoading.contains(group);
+    }
+
+    /**
+     * Asks the relay for the group's history: the newest page, which replaces what is here, or
+     * with {@code older} the page before the oldest line loaded. One request at a time per group.
+     */
+    public static void requestHistory(Group g, boolean older) {
+        if (!TeamLocatorClient.RELAY.isReady() || !chatLoading.add(g.id)) {
+            return;
+        }
+        Long before = null;
+        if (older) {
+            for (ChatLine line : chat(g.id)) {
+                if (line.seq() > 0) {
+                    before = line.seq();
+                    break;
+                }
+            }
+            if (before == null) {
+                chatLoading.remove(g.id);
+                return;
+            }
+        }
+        if (before != null) {
+            send("group-history", "group", g.id, "before", before);
+        } else {
+            send("group-history", "group", g.id);
+        }
     }
 
     /** The relay's last refusal as a language key, or null; reading it clears it. */
@@ -241,7 +285,7 @@ public final class Groups {
         send("group-chat", "group", g.id, "text", text);
         UUID self = self();
         var user = Minecraft.getInstance().getUser();
-        addChat(g, new ChatLine(self, user != null ? user.getName() : "", text, System.currentTimeMillis()));
+        addChat(g, new ChatLine(-1, self, user != null ? user.getName() : "", text, System.currentTimeMillis()));
         TeamConfig config = TeamLocatorClient.CONFIG;
         config.lastGroupSent = g.id;
         config.save();
@@ -285,6 +329,8 @@ public final class Groups {
             Object v = kv[i + 1];
             if (v instanceof Boolean b) {
                 o.addProperty((String) kv[i], b);
+            } else if (v instanceof Number n) {
+                o.addProperty((String) kv[i], n);
             } else {
                 o.addProperty((String) kv[i], String.valueOf(v));
             }
@@ -345,8 +391,7 @@ public final class Groups {
             }
             case "group-chat" -> {
                 String id = obj.get("group").getAsString();
-                ChatLine line = new ChatLine(UUID.fromString(obj.get("from").getAsString()),
-                        obj.get("name").getAsString(), obj.get("text").getAsString(), System.currentTimeMillis());
+                ChatLine line = line(obj);
                 onGame(() -> {
                     Group g = groups.get(id);
                     if (g == null) {
@@ -357,12 +402,46 @@ public final class Groups {
                     TeamLocatorClient.CONFIG.save();
                 });
             }
+            case "group-history" -> {
+                String id = obj.get("group").getAsString();
+                boolean older = obj.has("before") && !obj.get("before").isJsonNull();
+                boolean more = obj.has("more") && obj.get("more").getAsBoolean();
+                List<ChatLine> lines = new ArrayList<>();
+                for (var el : obj.getAsJsonArray("lines")) {
+                    lines.add(line(el.getAsJsonObject()));
+                }
+                onGame(() -> {
+                    chatLoading.remove(id);
+                    if (!groups.containsKey(id)) {
+                        return;
+                    }
+                    List<ChatLine> list = chats.computeIfAbsent(id, k -> new ArrayList<>());
+                    if (older) {
+                        list.addAll(0, lines);
+                    } else {
+                        list.clear();
+                        list.addAll(lines);
+                    }
+                    if (more) {
+                        chatMore.add(id);
+                    } else {
+                        chatMore.remove(id);
+                    }
+                });
+            }
             case "group-error" -> lastError = "relay.groups.error." + obj.get("reason").getAsString();
             default -> {
                 return false;
             }
         }
         return true;
+    }
+
+    /** A line of chat from a {@code group-chat} frame or a {@code group-history} page. */
+    private static ChatLine line(JsonObject o) {
+        return new ChatLine(o.has("seq") ? o.get("seq").getAsLong() : -1,
+                UUID.fromString(o.get("from").getAsString()), o.get("name").getAsString(),
+                o.get("text").getAsString(), o.has("at") ? o.get("at").getAsLong() : System.currentTimeMillis());
     }
 
     private static void onGame(Runnable r) {
@@ -420,13 +499,16 @@ public final class Groups {
     /** For tests: a chat message as if the relay had sent it. */
     public static void chatForTest(Group g, UUID from, String name, String text) {
         chats.computeIfAbsent(g.id, k -> new ArrayList<>())
-                .add(new ChatLine(from, name, text, System.currentTimeMillis()));
+                .add(new ChatLine(chats.getOrDefault(g.id, List.of()).size() + 1, from, name, text,
+                        System.currentTimeMillis()));
     }
 
     /** For tests: forget everything. */
     public static void clearForTest() {
         groups.clear();
         chats.clear();
+        chatMore.clear();
+        chatLoading.clear();
         online.clear();
         invites = List.of();
     }

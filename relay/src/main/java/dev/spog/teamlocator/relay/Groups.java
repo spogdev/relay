@@ -97,15 +97,18 @@ final class Groups {
     private final Map<UUID, Set<Long>> invitedTo = new HashMap<>();
     private final SecureRandom random = new SecureRandom();
     private final Out out;
+    /** Every group's chat history. */
+    private final ChatLog chats;
 
     /** Where groups are saved, or null to keep them in memory only (tests). */
     private final Path file;
     private final ScheduledExecutorService saver;
     private boolean saveQueued;
 
-    Groups(Path file, Out out) {
+    Groups(Path file, Out out, ChatLog chats) {
         this.file = file;
         this.out = out;
+        this.chats = chats;
         if (file == null) {
             saver = null;
             return;
@@ -259,23 +262,39 @@ final class Groups {
     }
 
     /**
-     * A chat message to the group: to every other member connected to the relay, wherever they
-     * are playing. Not stored -- a member who is offline misses it, as with relay chat. The text
-     * comes here already sanitised.
+     * A chat message to the group: kept in its history, and sent to every other member connected
+     * to the relay, wherever they are playing. The text comes here already sanitised.
      */
     synchronized void chat(Session s, String groupId, String text) {
         Group g = byId.get(parseId(groupId));
         if (g == null || text.isEmpty() || !g.members.containsKey(s.uuid())) {
             return;
         }
+        ChatLog.Line line = chats.add(g.id, g.name, s.uuid(), g.members.get(s.uuid()), text);
         Messages.GroupChat message = new Messages.GroupChat(idString(g.id), s.uuid().toString(),
-                g.members.get(s.uuid()), text);
+                line.name(), text, line.seq(), line.at());
         for (UUID m : g.members.keySet()) {
             Session ms = m.equals(s.uuid()) ? null : out.session(m);
             if (ms != null) {
                 out.send(ms, message);
             }
         }
+    }
+
+    /** A page of the group's chat history, for a member; sent once it has been read. */
+    synchronized void history(Session s, String groupId, Long before) {
+        Group g = byId.get(parseId(groupId));
+        if (g == null || !g.members.containsKey(s.uuid())) {
+            return;
+        }
+        String id = idString(g.id);
+        chats.page(g.id, before, page -> {
+            List<Messages.GroupHistory.Line> lines = new ArrayList<>();
+            for (ChatLog.Line l : page.lines()) {
+                lines.add(new Messages.GroupHistory.Line(l.seq(), l.at(), l.from(), l.name(), l.text()));
+            }
+            out.send(s, new Messages.GroupHistory(id, before, lines, page.more()));
+        });
     }
 
     /**
@@ -355,6 +374,7 @@ final class Groups {
         }
         if (g.members.isEmpty()) {
             byId.remove(g.id);
+            chats.forget(g.id);
             for (UUID invited : g.invites.keySet()) {
                 dropFrom(invitedTo, invited, g.id);
                 sendInvites(invited);
@@ -575,6 +595,7 @@ final class Groups {
 
     /** Writes anything still waiting, for a clean shutdown. */
     void flush() {
+        chats.close();
         if (saver != null) {
             saver.shutdownNow();
             if (saveQueued) {

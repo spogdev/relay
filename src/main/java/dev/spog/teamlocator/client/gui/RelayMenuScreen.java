@@ -538,6 +538,7 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
         finishRename(true);
         chatFor = g.id;
         chatScroll = 0;
+        Groups.requestHistory(g, false);
         setFocused(chatBox.widget());
     }
 
@@ -617,8 +618,9 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
         SporeDraw.roundedPanel(gfx, left, top, right, bottom, SporeTheme.PANEL_RADIUS, CARDS_BOX_FILL,
                 SporeTheme.CARD_BORDER);
         List<Groups.ChatLine> chat = Groups.chat(g.id);
+        boolean loading = Groups.chatLoading(g.id);
         if (chat.isEmpty()) {
-            Component empty = RelayLang.text("relay.groups.chat.empty");
+            Component empty = RelayLang.text(loading ? "relay.groups.chat.loading" : "relay.groups.chat.empty");
             gfx.text(font, empty, (left + right - font.width(empty)) / 2, (top + bottom) / 2 - 4,
                     SporeTheme.MUTED_COLOR, false);
             return;
@@ -637,6 +639,16 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
         int innerBottom = bottom - CHAT_PAD;
         int view = innerBottom - innerTop;
         int total = lines.size() * lineH - 2;
+        // Scrolled to the top, or not yet filling the window: the next older page, if any.
+        if (chatScroll >= total - view && Groups.chatHasMore(g.id)) {
+            Groups.requestHistory(g, true);
+        }
+        if (loading || Groups.chatHasMore(g.id)) {
+            // A line at the top for what is still to come, kept above the oldest message.
+            lines.add(0, Component.literal(RelayLang.text(loading ? "relay.groups.chat.loading"
+                    : "relay.groups.chat.older").getString()).withColor(SporeTheme.MUTED_COLOR).getVisualOrderText());
+            total += lineH;
+        }
         chatMax = Math.max(0, total - view);
         chatScroll = Math.clamp(chatScroll, 0, chatMax);
         chatArea = new int[] {left, top, right, bottom};

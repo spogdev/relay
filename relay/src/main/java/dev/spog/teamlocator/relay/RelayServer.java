@@ -59,7 +59,11 @@ public final class RelayServer extends WebSocketServer {
     };
 
     /** Player groups; in memory only until {@link #storeGroupsIn} names a file. */
-    private volatile Groups groups = new Groups(null, groupsOut);
+    private volatile Groups groups = new Groups(null, groupsOut, new ChatLog(null, null, CHAT_KEPT));
+    /** Where chat older than the newest {@link #CHAT_KEPT} lines of a group goes, or null. */
+    private volatile ChatLog.Archive chatArchive;
+    /** How many lines of each group's chat stay on this machine. */
+    static final int CHAT_KEPT = 500;
 
     /** Who may connect and which ping colours an admin forced; open until a dashboard is linked. */
     private volatile Dashboard dashboard = Dashboard.OPEN;
@@ -87,7 +91,13 @@ public final class RelayServer extends WebSocketServer {
 
     /** Keep groups in {@code file}, loading any already there. Call before {@link #start}. */
     void storeGroupsIn(java.nio.file.Path file) {
-        groups = new Groups(file, groupsOut);
+        groups = new Groups(file, groupsOut,
+                new ChatLog(file.resolveSibling("chats"), chatArchive, CHAT_KEPT));
+    }
+
+    /** Archive old group chat here from now on. Call before {@link #storeGroupsIn}. */
+    void archiveChatTo(ChatLog.Archive archive) {
+        this.chatArchive = archive;
     }
 
     /**
@@ -343,6 +353,8 @@ public final class RelayServer extends WebSocketServer {
             case "group-transfer" -> groups.transfer(session, group, UUID.fromString(str(obj, "player")));
             case "group-leave" -> groups.leave(session, group);
             case "group-chat" -> groups.chat(session, group, sanitize(str(obj, "text"), MAX_CHAT_LENGTH));
+            case "group-history" -> groups.history(session, group,
+                    obj.has("before") && obj.get("before").isJsonPrimitive() ? obj.get("before").getAsLong() : null);
             default -> LOG.debug("unknown group message {}", type);
         }
     }

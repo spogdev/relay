@@ -329,7 +329,12 @@ public final class Groups {
 
     /**
      * How a group's server is shown: the address this player has it under in their server list,
-     * rather than the numeric one the relay knows it by, where it can be found.
+     * rather than the numeric {@code ip:port} the relay knows it by, where one can be matched.
+     *
+     * <p>Matched by the address they joined it with, remembered on each join; failing that, by
+     * resolving every server-list entry the way joining does -- SRV record, then every address the
+     * host has, since networks often hand out several -- in the background, every few minutes.
+     * Until a match turns up, the numeric address, without the default port.
      */
     public static String address(String scope) {
         if (scope == null) {
@@ -339,38 +344,64 @@ public final class Groups {
         if (typed != null && !typed.isBlank()) {
             return typed;
         }
-        for (String ip : serverListAddresses()) {
-            String key = ip.trim().toLowerCase(java.util.Locale.ROOT);
-            if (key.equals(scope) || (key + ":25565").equals(scope)) {
-                return ip;
-            }
+        refreshResolved();
+        typed = resolved.get(scope);
+        if (typed != null) {
+            return typed;
         }
         return scope.endsWith(":25565") ? scope.substring(0, scope.length() - ":25565".length()) : scope;
     }
 
-    private static List<String> listed = List.of();
-    private static long listedAt;
+    /** Each server-list entry's resolved {@code ip:port}s, to the address as typed. */
+    private static volatile Map<String, String> resolved = Map.of();
+    private static volatile long resolvedAt;
+    private static volatile boolean resolving;
+    private static final long RESOLVE_EVERY_MILLIS = 5 * 60 * 1000;
 
-    /** The addresses in the server list, read again every few seconds at most. */
-    private static List<String> serverListAddresses() {
+    private static void refreshResolved() {
         long now = System.currentTimeMillis();
-        if (now - listedAt > 5000) {
-            listedAt = now;
-            List<String> out = new ArrayList<>();
-            try {
-                var list = new net.minecraft.client.multiplayer.ServerList(Minecraft.getInstance());
-                list.load();
-                for (int i = 0; i < list.size(); i++) {
-                    if (list.get(i).ip != null) {
-                        out.add(list.get(i).ip);
-                    }
-                }
-            } catch (RuntimeException e) {
-                TeamLocatorConstants.LOGGER.debug("Could not read the server list", e);
-            }
-            listed = out;
+        if (resolving || now - resolvedAt < RESOLVE_EVERY_MILLIS) {
+            return;
         }
-        return listed;
+        resolving = true;
+        resolvedAt = now;
+        List<String> typed = new ArrayList<>();
+        try {
+            var list = new net.minecraft.client.multiplayer.ServerList(Minecraft.getInstance());
+            list.load();
+            for (int i = 0; i < list.size(); i++) {
+                if (list.get(i).ip != null && !list.get(i).ip.isBlank()) {
+                    typed.add(list.get(i).ip.trim());
+                }
+            }
+        } catch (RuntimeException e) {
+            TeamLocatorConstants.LOGGER.debug("Could not read the server list", e);
+        }
+        // DNS blocks, so off the render thread.
+        Thread t = new Thread(() -> {
+            Map<String, String> out = new ConcurrentHashMap<>();
+            for (String ip : typed) {
+                try {
+                    var address = net.minecraft.client.multiplayer.resolver.ServerAddress.parseString(ip);
+                    var r = net.minecraft.client.multiplayer.resolver.ServerNameResolver.DEFAULT
+                            .resolveAddress(address);
+                    if (r.isEmpty()) {
+                        continue;
+                    }
+                    int port = r.get().getPort();
+                    out.putIfAbsent(r.get().getHostIp().toLowerCase(java.util.Locale.ROOT) + ":" + port, ip);
+                    for (java.net.InetAddress a : java.net.InetAddress.getAllByName(r.get().getHostName())) {
+                        out.putIfAbsent(a.getHostAddress().toLowerCase(java.util.Locale.ROOT) + ":" + port, ip);
+                    }
+                } catch (Exception e) {
+                    TeamLocatorConstants.LOGGER.debug("Could not resolve {}", ip, e);
+                }
+            }
+            resolved = Map.copyOf(out);
+            resolving = false;
+        }, "relay-server-names");
+        t.setDaemon(true);
+        t.start();
     }
 
     /** Whether this player has muted the group, or the member within it. */

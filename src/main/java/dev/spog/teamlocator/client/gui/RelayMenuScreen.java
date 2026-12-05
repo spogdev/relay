@@ -348,7 +348,11 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
                 return;
             }
             byServer.forEach((server, groups) -> {
-                body.section(Component.literal(groups.get(0).serverHeading()));
+                // The server's name as the group's owner had it, over its address.
+                Group first = groups.get(0);
+                String address = first.serverHeading();
+                String title = first.label != null && !first.label.isBlank() ? first.label : address;
+                body.section(Component.literal(title), title.equals(address) ? null : Component.literal(address));
                 drawCards(body, groups);
             });
             return;

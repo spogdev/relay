@@ -54,6 +54,22 @@ public final class RelayChatMessages {
     }
 
     /**
+     * Show a group chat message as {@code [<group>] <player> <message>}, the group's name in the
+     * relay chat colour so it reads as relay chat rather than the server's.
+     */
+    public static void showGroup(String group, String sender, String text) {
+        RelayChat.send(Text.literal("[" + group + "]").formatted(PREFIX_COLOR)
+                .append(Text.literal(" <" + sender + "> ").formatted(PREFIX_COLOR))
+                .append(Text.literal(text).formatted(BODY_COLOR)));
+    }
+
+    /** Show a line about the group, as {@code [<group>] <player> joined the group}. */
+    public static void showGroupEvent(String group, String player, String what) {
+        RelayChat.send(Text.literal("[" + group + "]").formatted(PREFIX_COLOR)
+                .append(Text.literal(" " + player + " " + what).formatted(Formatting.GRAY)));
+    }
+
+    /**
      * Show a waypoint someone shared, with a click-to-add prompt.
      *
      * <p>Presented as an offer rather than written straight into the receiver's waypoint list:

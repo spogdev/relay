@@ -15,6 +15,7 @@ import dev.spog.teamlocator.client.Skins;
 import dev.spog.teamlocator.client.TeamLocatorClient;
 import dev.spog.teamlocator.client.compat.xaero.XaeroCompat;
 import dev.spog.teamlocator.client.config.TeamConfig;
+import dev.spog.teamlocator.client.groups.Groups;
 import dev.spog.teamlocator.client.config.TrustEntry;
 import dev.spog.teamlocator.client.net.NameLookup;
 import net.fabricmc.api.EnvType;
@@ -56,6 +57,8 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
     /** Which page is showing. */
     public enum Tab implements SporeTab {
         GENERAL("relay.config.tab.general"),
+        CHAT("relay.config.tab.chat"),
+        GROUPS("relay.config.tab.groups"),
         HUD("relay.config.tab.hud"),
         PINGS("relay.config.tab.pings"),
         TOASTS("relay.config.tab.toasts"),
@@ -78,39 +81,20 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
     private final Screen parent;
     private final TeamConfig config;
 
-    /**
-     * Where the remove X sits: its centre column, this far left of the Mute column, so its click
-     * area ends just short of that column's. Measured from the columns rather than the body's
-     * right edge, which the Sharing column now reaches and would draw over it.
-     */
-    private static final int REMOVE_INSET = 10;
-    /** Rows above and below the X's centre row; the glyph is 2 * ARM + 2 wide, 2 * ARM + 1 tall. */
-    private static final int REMOVE_ARM = 5;
-    /** Half the click area, a little larger than the glyph so it is not fiddly to hit. */
-    private static final int REMOVE_HALF = 8;
-    /** Faint until hovered, so a column of them does not read as a column of warnings. */
-    private static final int REMOVE_COLOR = 0x60FF5555;
-    private static final int REMOVE_COLOR_HOVER = 0xFFFF5555;
-
     private final SporeDropdown<TeamConfig.HudAlign> hudAlign;
     private final SporeDropdown<TeamConfig.ArmorDisplay> armorDisplay;
     private final SporeDropdown<TeamConfig.DurabilityDisplay> durabilityDisplay;
-    private final SporeDropdown<TeamConfig.Mode> activeMode;
     private final SporeDropdown<Integer> pingColor;
     private final SporeDropdown<TeamConfig.PathFindingMode> pathFinding;
     private final SporeDropdown<TeamConfig.PathPearls> pathPearls;
+    private final SporeDropdown<TeamConfig.DefaultGroupChat> defaultGroupChat;
+    private final SporeDropdown<TeamConfig.InvitesFrom> invitesFrom;
+    private final SporeDropdown<TeamConfig.ButtonCorner> buttonCorner;
 
-    private final SporeTextBox nameInput;
+    private final TrustListPanel trust;
     private final SporeTextBox chatPrefixInput;
     private final SporeTextBox primaryColorInput;
     private final SporeTextBox secondaryColorInput;
-
-    /** Set by a row's remove X and consumed on the next draw; see {@link #drawRemoveX}. */
-    private TrustEntry pendingRemoval;
-
-    /** The result of the last name lookup, shown beside the Add button. */
-    private Text addStatus;
-    private int addStatusColor;
 
     public TeamLocatorConfigScreen(Screen parent, TeamConfig config) {
         super(parent, Text.literal("Relay"), Tab.values(), Tab.GENERAL);
@@ -131,13 +115,6 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
             config.hudDurabilityDisplay = value;
             config.save();
         });
-        // Remembered for this server, so the next join restores it, and pushed to the relay now:
-        // switching lists changes who we share with, and without the push the relay kept the old
-        // list's sharing set until something else -- a Sharing switch -- happened to sync.
-        activeMode = new SporeDropdown<>(value -> {
-            config.chooseActiveMode(value);
-            TeamLocatorClient.syncToServer();
-        });
         pingColor = new SporeDropdown<>(value -> {
             config.pingColorIndex = value;
             config.save();
@@ -150,6 +127,19 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
             config.pathPearls = value;
             config.save();
         });
+        defaultGroupChat = new SporeDropdown<>(value -> {
+            config.defaultGroupChat = value;
+            config.save();
+        });
+        buttonCorner = new SporeDropdown<>(value -> {
+            config.groupsButtonPosition = value;
+            config.save();
+        });
+        invitesFrom = new SporeDropdown<>(value -> {
+            config.invitesFrom = value;
+            config.save();
+            Groups.declineUnwanted();
+        });
 
         chatPrefixInput = new SporeTextBox(font, 60, RelayLang.text("relay.config.chat_prefix"),
                 value -> {
@@ -159,10 +149,7 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
         chatPrefixInput.setMaxLength(1);
         chatPrefixInput.setValue(config.chatPrefix);
 
-        nameInput = new SporeTextBox(font, 130, RelayLang.text("relay.config.add_player"), value -> {
-        });
-        nameInput.setMaxLength(16);
-        nameInput.setHint(RelayLang.text("relay.config.add_player"));
+        trust = new TrustListPanel(config, this::setFocused);
 
         primaryColorInput = colorBox(font, config.hudPrimaryColor,
                 "relay.config.hud_primary_color", value -> {
@@ -188,7 +175,7 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
     protected void init() {
         super.init();
         register(chatPrefixInput);
-        register(nameInput);
+        register(trust.nameInput());
         register(primaryColorInput);
         register(secondaryColorInput);
     }
@@ -245,11 +232,13 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
     protected void drawTab(Body body, Tab tab) {
         switch (tab) {
             case GENERAL -> drawGeneral(body);
+            case CHAT -> drawChat(body);
+            case GROUPS -> drawGroups(body);
             case HUD -> drawHud(body);
             case PINGS -> drawPings(body);
             case TOASTS -> drawToasts(body);
             case INTEGRATIONS -> drawIntegrations(body);
-            case TRUST -> drawTrust(body);
+            case TRUST -> trust.draw(body);
         }
     }
 
@@ -382,6 +371,63 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
 
     // ------------------------------------------------------------- General
 
+    /** Relay chat, and where group messages go. */
+    private void drawChat(Body body) {
+        body.section(RelayLang.text("relay.config.section.chat"));
+        body.toggle(RelayLang.text("relay.config.chat_enabled"), config.chatEnabled,
+                RelayLang.text("relay.config.chat_enabled.desc"), on -> {
+                    config.chatEnabled = on;
+                    config.save();
+                });
+        body.textBox(RelayLang.text("relay.config.chat_prefix"), chatPrefixInput, 60,
+                RelayLang.text("relay.config.chat_prefix.desc"));
+
+        body.section(RelayLang.text("relay.config.section.groups"));
+        defaultGroupChat.setEntries(List.of(
+                new SporeDropdown.Entry<>(TeamConfig.DefaultGroupChat.LAST_SENT,
+                        RelayLang.text("relay.config.default_group_chat.last_sent").getString(), null,
+                        RelayLang.text("relay.config.default_group_chat.last_sent.desc").getString()),
+                new SporeDropdown.Entry<>(TeamConfig.DefaultGroupChat.LAST_RECEIVED,
+                        RelayLang.text("relay.config.default_group_chat.last_received").getString(), null,
+                        RelayLang.text("relay.config.default_group_chat.last_received.desc").getString())));
+        body.dropdown(RelayLang.text("relay.config.default_group_chat"), defaultGroupChat,
+                config.defaultGroupChat, RelayLang.text("relay.config.default_group_chat.desc"));
+    }
+
+    /** Group chat in MinecraftClient chat, and who may invite this player. */
+    private void drawGroups(Body body) {
+        body.section(RelayLang.text("relay.config.section.chat"));
+        body.toggle(RelayLang.text("relay.config.group_chat_forwarding"), config.groupChatForwarding,
+                RelayLang.text("relay.config.group_chat_forwarding.desc"), on -> {
+                    config.groupChatForwarding = on;
+                    config.save();
+                });
+
+        body.section(RelayLang.text("relay.config.section.invites"));
+        invitesFrom.setEntries(List.of(
+                new SporeDropdown.Entry<>(TeamConfig.InvitesFrom.EVERYONE,
+                        RelayLang.text("relay.config.invites_from.everyone").getString()),
+                new SporeDropdown.Entry<>(TeamConfig.InvitesFrom.MUTUAL_SERVERS,
+                        RelayLang.text("relay.config.invites_from.mutual").getString(), null,
+                        RelayLang.text("relay.config.invites_from.mutual.desc").getString()),
+                new SporeDropdown.Entry<>(TeamConfig.InvitesFrom.NO_ONE,
+                        RelayLang.text("relay.config.invites_from.no_one").getString())));
+        body.dropdown(RelayLang.text("relay.config.invites_from"), invitesFrom, config.invitesFrom,
+                RelayLang.text("relay.config.invites_from.desc"));
+
+        body.section(RelayLang.text("relay.config.section.groups_button"));
+        body.toggle(RelayLang.text("relay.config.groups_button"), config.groupsButton,
+                RelayLang.text("relay.config.groups_button.desc"), on -> {
+                    config.groupsButton = on;
+                    config.save();
+                });
+        buttonCorner.setEnumEntries(TeamConfig.ButtonCorner.values(), value -> RelayLang.text(
+                "relay.config.groups_button_position." + value.name().toLowerCase(java.util.Locale.ROOT)).getString());
+        buttonCorner.setEnabled(config.groupsButton);
+        body.dropdown(RelayLang.text("relay.config.groups_button_position"), buttonCorner,
+                config.groupsButtonPosition, RelayLang.text("relay.config.groups_button_position.desc"));
+    }
+
     private void drawGeneral(Body body) {
         body.section(RelayLang.text("relay.config.section.sharing"));
         body.toggle(RelayLang.text("relay.config.share_location"), config.globalShareEnabled,
@@ -402,15 +448,6 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
                     config.save();
                     TeamLocatorClient.syncToServer();
                 });
-
-        body.section(RelayLang.text("relay.config.section.chat"));
-        body.toggle(RelayLang.text("relay.config.chat_enabled"), config.chatEnabled,
-                RelayLang.text("relay.config.chat_enabled.desc"), on -> {
-                    config.chatEnabled = on;
-                    config.save();
-                });
-        body.textBox(RelayLang.text("relay.config.chat_prefix"), chatPrefixInput, 60,
-                RelayLang.text("relay.config.chat_prefix.desc"));
 
         drawMarkerSection(body);
 
@@ -654,203 +691,7 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
 
     // --------------------------------------------------------------- Trust
 
-    private void drawTrust(Body body) {
-        // With no server there is no server list to edit: pin the mode to
-        // GLOBAL and grey the control out rather than letting it select an
-        // unusable state.
-        boolean serverAvailable = TeamConfig.currentServerKey() != null;
-        if (!serverAvailable && config.activeMode == TeamConfig.Mode.SERVER) {
-            config.activeMode = TeamConfig.Mode.GLOBAL;
-            config.save();
-        }
-
-        body.section(RelayLang.text("relay.config.section.trust"));
-
-        activeMode.setEntries(List.of(
-                new SporeDropdown.Entry<>(TeamConfig.Mode.GLOBAL,
-                        modeLabel(TeamConfig.Mode.GLOBAL).getString()),
-                new SporeDropdown.Entry<>(TeamConfig.Mode.SERVER,
-                        modeLabel(TeamConfig.Mode.SERVER).getString())));
-        activeMode.setEnabled(serverAvailable,
-                serverAvailable ? null : RelayLang.text("relay.config.no_server"));
-        // Drawn here, not by the dropdown, which mutes its label while disabled: outside a server only
-        // the control is unavailable, and the label should still match the Add Player row below it.
-        // After the dropdown, so the row's hover highlight it paints sits under the label too.
-        int activeListY = body.controlLabelY();
-        body.dropdown(Text.empty(), activeMode, config.activeMode, null);
-        body.graphics().drawText(body.font(), RelayLang.text("relay.config.active_list"),
-                body.x(), activeListY, SporeTheme.LABEL_COLOR, true);
-
-        drawAddPlayerRow(body);
-
-        List<TrustEntry> entries = currentList();
-        if (entries.isEmpty()) {
-            body.label(RelayLang.text("relay.config.trust_empty"));
-            return;
-        }
-
-        body.columnHeading(RelayLang.text("relay.config.column.alerts"), 0, 2);
-        body.columnHeading(RelayLang.text("relay.config.column.visibility"), 1, 2);
-        body.endHeadings();
-
-        // The X's zone fires from mouseClicked, a separate pass from this one, so it records its
-        // target and the removal happens here on the next draw -- also keeping it out of the
-        // iteration below, which a live remove would break.
-        if (pendingRemoval != null) {
-            entries.remove(pendingRemoval);
-            pendingRemoval = null;
-            config.save();
-            TeamLocatorClient.syncToServer();
-            if (entries.isEmpty()) {
-                body.label(RelayLang.text("relay.config.trust_empty"));
-                return;
-            }
-        }
-
-        for (TrustEntry entry : entries) {
-            if (body.rowHovered()) {
-                body.highlightRow();
-            }
-
-            // Left of the switch columns, clear of their click areas.
-            drawRemoveX(body, entry);
-
-            // Each switch reads as its own column heading, so on means what the heading says.
-            // "Mute" on means silenced, and muting is the opt-in, so a new entry sits off.
-            body.columnSwitch(0, 2, entry.mutePings, true, on -> {
-                entry.mutePings = on;
-                config.save();
-                TeamLocatorClient.syncToServer();
-            });
-            // "Sharing" on means this player gets our coordinates. That is the default, which is
-            // why the stored field is the negative one: hidden drops them from the sharing set.
-            body.columnSwitch(1, 2, !entry.hidden, true, on -> {
-                entry.hidden = !on;
-                config.save();
-                TeamLocatorClient.syncToServer();
-            });
-
-            drawFaceAndName(body, entry);
-            body.advance(SporeTheme.ROW_HEIGHT);
-        }
-    }
-
-    /**
-     * The remove X at the right end of a trust row. Drawn by hand rather than with
-     * {@link dev.spog.spore.ui.widget.SporeIconButton}: that is a real widget, so it would not
-     * scroll with the row, and it paints a panel border this row does not want.
-     *
-     * <p>Clicking only records the entry in {@link #pendingRemoval}; the list is edited on the
-     * next draw, since zones fire from {@code mouseClicked} rather than from this pass.
-     */
-    private void drawRemoveX(Body body, TrustEntry entry) {
-        int cx = body.columnX(0, 2) - REMOVE_INSET;
-        // The glyph's centre is half a pixel above cy, which puts it on the switches' centre
-        // line: columnSwitch draws them at y - 2, twelve tall.
-        int cy = body.y() + 4;
-        // The glyph spans cx - ARM to cx + ARM + 2, so its middle is cx + 1.
-        int left = cx + 1 - REMOVE_HALF;
-        int top = cy - REMOVE_HALF;
-        int size = REMOVE_HALF * 2;
-        boolean hovered = SporeDraw.inside(body.mouseX(), body.mouseY(), left, top, size, size);
-
-        // Faint until pointed at, so a row of them does not read as a column of warnings.
-        int color = hovered ? REMOVE_COLOR_HOVER : REMOVE_COLOR;
-        for (int r = -REMOVE_ARM; r <= REMOVE_ARM; r++) {
-            // Each diagonal is two pixels wide on every row. Where the two meet in the middle
-            // they cover the same pixels, and filling those twice with a translucent colour
-            // draws them darker than the arms -- so overlapping runs are filled once.
-            int a = cx + r;
-            int b = cx - r;
-            int lo = Math.min(a, b);
-            int hi = Math.max(a, b);
-            if (hi < lo + 2) {
-                body.graphics().fill(lo, cy + r, hi + 2, cy + r + 1, color);
-            } else {
-                body.graphics().fill(lo, cy + r, lo + 2, cy + r + 1, color);
-                body.graphics().fill(hi, cy + r, hi + 2, cy + r + 1, color);
-            }
-        }
-
-        body.addZone(new dev.spog.spore.ui.screen.Zone(left, top, left + size, top + size,
-                () -> pendingRemoval = entry, StandardCursors.POINTING_HAND));
-    }
-
-    /** The name field and the Add button beside it. */
-    private void drawAddPlayerRow(Body body) {
-        body.hoverControlRow();
-        body.graphics().drawText(body.font(), RelayLang.text("relay.config.add_player"),
-                body.x(), body.controlLabelY(), SporeTheme.LABEL_COLOR, true);
-
-        // The box and the Add button end together at the panel's padding.
-        int boxX = body.controlX(130 + 5 + 65);
-        int top = body.y() - 4;
-        nameInput.place(body.graphics(), boxX, top, 130, body.viewTop(), body.viewBottom(),
-                nameInput.isFocused());
-        body.addZone(new dev.spog.spore.ui.screen.Zone(boxX, top, boxX + 130,
-                top + SporeTheme.CONTROL_H, () -> setFocused(nameInput.widget()),
-                StandardCursors.IBEAM));
-
-        // The Add button, drawn rather than a widget so it scrolls with the
-        // row it belongs to.
-        int buttonX = boxX + 135;
-        boolean hovered = body.mouseX() >= buttonX && body.mouseX() < buttonX + 65
-                && body.mouseY() >= top && body.mouseY() < top + SporeTheme.CONTROL_H;
-        dev.spog.spore.ui.theme.SporeDraw.panel(body.graphics(), buttonX, top, buttonX + 65,
-                top + SporeTheme.CONTROL_H,
-                hovered ? SporeTheme.BUTTON_FILL_HOVER : SporeTheme.BUTTON_FILL,
-                hovered ? SporeTheme.CONTROL_BORDER_ACTIVE : SporeTheme.CONTROL_BORDER);
-        dev.spog.spore.ui.theme.SporeDraw.centered(body.graphics(), body.font(),
-                RelayLang.text("relay.config.add"), buttonX, top, 65, SporeTheme.CONTROL_H,
-                SporeTheme.BUTTON_TEXT);
-        body.addZone(new dev.spog.spore.ui.screen.Zone(buttonX, top, buttonX + 65,
-                top + SporeTheme.CONTROL_H, this::addTypedPlayer));
-
-        // Between the label and the box, ending just short of the box: beside the button it ran off
-        // the right of the screen. Cut short rather than run into the label.
-        if (addStatus != null) {
-            int from = body.x() + body.font().getWidth(RelayLang.text("relay.config.add_player")) + 8;
-            int room = boxX - 6 - from;
-            String status = body.font().trimToWidth(addStatus.getString(), Math.max(room, 0));
-            body.graphics().drawText(body.font(), status, boxX - 6 - body.font().getWidth(status),
-                    body.controlLabelY(), addStatusColor, false);
-        }
-        body.advance(SporeTheme.ROW_HEIGHT + 8);
-    }
-
-    /** A player's face and name, at the current row. */
-    private void drawFaceAndName(Body body, TrustEntry entry) {
-        UUID id = safeUuid(entry);
-        SkinTextures skin;
-        // A name is preferred from the tab list, which is current, over the
-        // stored one, which was right when the entry was added.
-        String name = entry.name != null ? entry.name
-                : (id != null ? id.toString().substring(0, 8) : "?");
-        if (id != null && MinecraftClient.getInstance().getNetworkHandler() != null) {
-            PlayerListEntry info =
-                    MinecraftClient.getInstance().getNetworkHandler().getPlayerListEntry(id);
-            skin = Skins.of(MinecraftClient.getInstance(), id);
-            if (info != null) {
-                name = info.getProfile().name();
-            }
-        } else {
-            skin = DefaultSkinHelper.getSteve();
-        }
-        // Centred on the switches' centre line, y + 3.5.
-        PlayerSkinDrawer.draw(body.graphics(), skin, body.x(), body.y() - 3, 14);
-        body.graphics().drawText(body.font(), Text.literal(name),
-                body.x() + 20, body.y(), SporeTheme.TITLE_COLOR, false);
-    }
-
     // ------------------------------------------------------------- helpers
-
-    private List<TrustEntry> currentList() {
-        TeamConfig.TrustList list = config.activeList();
-        // A mutable list even when disconnected in SERVER mode, so add and
-        // remove callbacks that slip past their guards cannot throw
-        // UnsupportedOperationException.
-        return list != null ? list.trusted : new java.util.ArrayList<>();
-    }
 
     /** The five colours for the signed-in account, or empty if there is not one yet. */
     private static List<String> pingPalette() {
@@ -859,59 +700,6 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
             return List.of();
         }
         return PingPalette.forPlayer(mc.getSession().getUuidOrNull());
-    }
-
-    /** The entry's id, or null when the stored value is not a valid uuid. */
-    private static UUID safeUuid(TrustEntry entry) {
-        try {
-            return entry.uuid();
-        } catch (Exception e) {
-            return null;
-        }
-    }
-
-    private void addEntry(UUID id, String name) {
-        List<TrustEntry> list = currentList();
-        for (TrustEntry existing : list) {
-            if (id.equals(safeUuid(existing))) {
-                return;
-            }
-        }
-        list.add(new TrustEntry(id, name));
-        config.save();
-        // Pushed to the relay now, as every other change to the list is. Without it the relay kept
-        // the old sharing set, so the new player saw nothing until some later change -- in
-        // practice flipping a Sharing switch -- happened to sync.
-        TeamLocatorClient.syncToServer();
-    }
-
-    private void addTypedPlayer() {
-        String typed = nameInput.value().trim();
-        if (typed.isEmpty()) {
-            return;
-        }
-        PlayerListEntry listed = MinecraftClient.getInstance().getNetworkHandler() != null
-                ? MinecraftClient.getInstance().getNetworkHandler().getPlayerListEntry(typed)
-                : null;
-        if (listed != null) {
-            addEntry(listed.getProfile().id(), listed.getProfile().name());
-            nameInput.setValue("");
-            addStatus = null;
-            return;
-        }
-        addStatus = RelayLang.text("relay.config.lookup_pending", typed);
-        addStatusColor = SporeTheme.MUTED_COLOR;
-        NameLookup.resolve(typed).whenComplete((resolved, err) ->
-                MinecraftClient.getInstance().execute(() -> {
-                    if (resolved == null) {
-                        addStatus = RelayLang.text("relay.config.lookup_failed", typed);
-                        addStatusColor = SporeTheme.DANGER_TEXT;
-                        return;
-                    }
-                    addEntry(resolved.id(), resolved.name());
-                    nameInput.setValue("");
-                    addStatus = null;
-                }));
     }
 
     private Text hudAlignLabel(TeamConfig.HudAlign align) {
@@ -946,8 +734,4 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
         return RelayLang.text("relay.config.hud_durability." + key);
     }
 
-    private Text modeLabel(TeamConfig.Mode mode) {
-        return RelayLang.text(mode == TeamConfig.Mode.GLOBAL
-                ? "relay.config.active_list.global" : "relay.config.active_list.server");
-    }
 }

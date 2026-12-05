@@ -56,6 +56,7 @@ public class TeamLocatorClient implements ClientModInitializer {
     private static KeyBinding toggleTargetKey;
     private static KeyBinding mapPingKey;
     private static KeyBinding configKey;
+    private static KeyBinding groupsKey;
     private static KeyBinding hudToggleKey;
     private static KeyBinding inWorldIconsToggleKey;
     private static KeyBinding showPathsKey;
@@ -81,6 +82,8 @@ public class TeamLocatorClient implements ClientModInitializer {
                 "key.relay.toggle_target", InputUtil.Type.KEYSYM, unbound, category));
         configKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
                 "key.relay.open_config", InputUtil.Type.KEYSYM, unbound, category));
+        groupsKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
+                "key.relay.open_groups", InputUtil.Type.KEYSYM, unbound, category));
         hudToggleKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
                 "key.relay.toggle_hud", InputUtil.Type.KEYSYM, unbound, category));
         inWorldIconsToggleKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
@@ -99,6 +102,7 @@ public class TeamLocatorClient implements ClientModInitializer {
         RelayWaypointCommand.register();
         RelayCommand.register();
         UpdateChecker.register();
+        dev.spog.teamlocator.client.gui.MultiplayerGroupsButton.register();
         TestPlayers.register();
         PingRenderer.register();
         dev.spog.teamlocator.client.render.PathRenderer.register();
@@ -132,6 +136,8 @@ public class TeamLocatorClient implements ClientModInitializer {
             // Restore this server's remembered active list before connecting, so the very first
             // trust push already carries the right set.
             CONFIG.onScopeChanged();
+            CONFIG.rememberServer(TeamConfig.currentRelayScope(),
+                    client.getCurrentServerEntry() != null ? client.getCurrentServerEntry().address : null);
             // Vanilla just called Mojang's joinServer to enter this world, and authlib shares one
             // rate limiter between that and our relay auth. Tell the relay so its first auth here
             // yields the limiter to vanilla rather than racing it — otherwise one of the two gets
@@ -155,6 +161,9 @@ public class TeamLocatorClient implements ClientModInitializer {
             EscapeTunnels.tick(client);
             while (configKey.wasPressed()) {
                 client.setScreen(new TeamLocatorConfigScreen(null, CONFIG));
+            }
+            while (groupsKey.wasPressed()) {
+                client.setScreen(dev.spog.teamlocator.client.gui.RelayMenuScreen.inGame());
             }
             while (hudToggleKey.wasPressed()) {
                 toggleHud();

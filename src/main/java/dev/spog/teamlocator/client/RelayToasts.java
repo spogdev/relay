@@ -26,7 +26,8 @@ public final class RelayToasts {
         CONNECTION_LOST("relay.config.toast.connection_lost"),
         CONNECTION_RESTORED("relay.config.toast.connection_restored"),
         BANNED("relay.config.toast.banned"),
-        UPDATE_AVAILABLE("relay.config.toast.update_available");
+        UPDATE_AVAILABLE("relay.config.toast.update_available"),
+        GROUP_INVITE("relay.config.toast.group_invite");
 
         /** The label of this toast's switch on the Toasts tab. */
         public final String labelKey;
@@ -42,6 +43,7 @@ public final class RelayToasts {
      */
     private static final SystemToast.Type CONNECTION_TOAST = new SystemToast.Type();
     private static final SystemToast.Type UPDATE_TOAST = new SystemToast.Type();
+    private static final SystemToast.Type INVITE_TOAST = new SystemToast.Type();
     private static final int CONNECTION_LOST_ACCENT = 0xFFE8A04C;
     private static final int BANNED_ACCENT = 0xFFE05A50;
 
@@ -80,6 +82,13 @@ public final class RelayToasts {
                 RelayLang.text("relay.update.detail", current));
     }
 
+    /** Someone invited this player to a group; answered from the Groups tab. */
+    public static void groupInvite(String from, String group) {
+        show(Kind.GROUP_INVITE, INVITE_TOAST, SporeTheme.ACCENT,
+                RelayLang.text("relay.groups.invite.toast", from == null ? "?" : from),
+                RelayLang.text("relay.groups.invite.toast.detail", group == null ? "?" : group));
+    }
+
     /** What a toast looks like now, for the Toasts tab when the style is switched. */
     public static void preview() {
         show(null, NoToken.INSTANCE, SporeTheme.ACCENT, RelayLang.text("relay.config.toast.preview"),
@@ -94,6 +103,7 @@ public final class RelayToasts {
             case CONNECTION_RESTORED -> config.toastConnectionRestored;
             case BANNED -> config.toastBanned;
             case UPDATE_AVAILABLE -> config.toastUpdateAvailable;
+            case GROUP_INVITE -> config.toastGroupInvite;
         };
     }
 
@@ -105,6 +115,7 @@ public final class RelayToasts {
             case CONNECTION_RESTORED -> config.toastConnectionRestored = on;
             case BANNED -> config.toastBanned = on;
             case UPDATE_AVAILABLE -> config.toastUpdateAvailable = on;
+            case GROUP_INVITE -> config.toastGroupInvite = on;
         }
     }
 

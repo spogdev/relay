@@ -99,6 +99,8 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
      */
     private static final int CARD_FILL = 0xFF13181F;
     private static final int ONLINE_DOT = 0xFF55E05A;
+    /** The cross on a decline button: as strong a red as the online dot is a green. */
+    private static final int MARK_RED = 0xFFE5484D;
     private static final Identifier COG =
             Identifier.fromNamespaceAndPath(TeamLocatorConstants.MOD_ID, "textures/cog.png");
     private static final int COG_SIZE = 16;
@@ -111,10 +113,14 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
     /** The person in front of a group's member count. */
     private static final Identifier MEMBERS =
             Identifier.fromNamespaceAndPath(TeamLocatorConstants.MOD_ID, "textures/members.png");
-    /** Vanilla's tick and cross, from the invites on the social screen. */
-    private static final Identifier ACCEPT = Identifier.withDefaultNamespace("pending_invite/accept");
-    private static final Identifier REJECT = Identifier.withDefaultNamespace("pending_invite/reject");
+    /** Vanilla's tick and cross from the social screen's invites, as white silhouettes. */
+    private static final Identifier ACCEPT =
+            Identifier.fromNamespaceAndPath(TeamLocatorConstants.MOD_ID, "textures/mark_accept.png");
+    private static final Identifier REJECT =
+            Identifier.fromNamespaceAndPath(TeamLocatorConstants.MOD_ID, "textures/mark_reject.png");
     private static final int MARK = 18;
+    private static final Identifier BACK =
+            Identifier.fromNamespaceAndPath(TeamLocatorConstants.MOD_ID, "textures/back.png");
     /** How long a line at the top of the Groups tab stays. */
     private static final long STATUS_MILLIS = 4000;
 
@@ -467,10 +473,12 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
         int declineLeft = acceptLeft - 4 - SQUARE;
         int buttonTop = mid - SQUARE / 2;
         boolean clickable = buttonTop >= clipTop && buttonTop + SQUARE <= clipBottom;
-        drawMark(body, declineLeft, buttonTop, REJECT, TrustListPanel.Tone.DANGER, clickable,
-                () -> Groups.answer(invite, false));
-        drawMark(body, acceptLeft, buttonTop, ACCEPT, TrustListPanel.Tone.GO, clickable,
-                () -> Groups.answer(invite, true));
+        // Half out of the box, a card's buttons are drawn the same but do nothing, so no click
+        // lands past the box's edge.
+        drawIconButton(body, declineLeft, buttonTop, REJECT, MARK, TrustListPanel.Tone.DANGER,
+                clickable ? () -> Groups.answer(invite, false) : () -> { });
+        drawIconButton(body, acceptLeft, buttonTop, ACCEPT, MARK, TrustListPanel.Tone.GO,
+                clickable ? () -> Groups.answer(invite, true) : () -> { });
 
         int textY = mid - 4;
         String name = SporeDraw.trim(font, invite.name(), (declineLeft - 8 - x) / 2);
@@ -482,17 +490,21 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
                 SporeTheme.MUTED_COLOR, false);
     }
 
-    /** A square button in {@code tone} with a vanilla sprite in the middle. */
-    private static void drawMark(Body body, int x, int top, Identifier sprite, TrustListPanel.Tone tone,
-                                 boolean clickable, Runnable run) {
-        if (clickable) {
-            TrustListPanel.drawButton(body, x, top, SQUARE, Component.empty(), tone, run);
-        } else {
-            // Half out of the box: drawn the same, but no zone that reaches past the box's edge.
-            TrustListPanel.drawButton(body, x, top, SQUARE, Component.empty(), tone, () -> { });
-        }
-        body.graphics().blitSprite(RenderPipelines.GUI_TEXTURED, sprite, x + (SQUARE - MARK) / 2,
-                top + (SQUARE - MARK) / 2, MARK, MARK);
+    /**
+     * A square button in {@code tone} with a white icon of {@code size} in its middle, tinted the
+     * tone's text colour, or for a plain button the labels' colour, brighter under the pointer.
+     */
+    private static void drawIconButton(Body body, int x, int top, Identifier icon, int size,
+                                       TrustListPanel.Tone tone, Runnable run) {
+        TrustListPanel.drawButton(body, x, top, SQUARE, Component.empty(), tone, run);
+        boolean hovered = SporeDraw.inside(body.mouseX(), body.mouseY(), x, top, SQUARE, SQUARE);
+        int tint = switch (tone) {
+            case GO -> ONLINE_DOT;
+            case DANGER -> MARK_RED;
+            case PLAIN -> hovered ? SporeTheme.TITLE_COLOR : SporeTheme.LABEL_COLOR;
+        };
+        body.graphics().blit(RenderPipelines.GUI_TEXTURED, icon, x + (SQUARE - size) / 2, top + (SQUARE - size) / 2,
+                0, 0, size, size, size, size, tint);
     }
 
     private void createGroup(String name) {
@@ -561,25 +573,26 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
                 onlineCount++;
             }
         }
-        // A person and how many members, then a dot, green when anyone is on and red when no one
-        // is, and how many are on.
+        // A dot and how many are on, green when anyone is and red when no one is, then a person
+        // and how many members there are.
         String total = String.valueOf(g.members.size());
         String on = String.valueOf(onlineCount);
-        int onlineWidth = 7 + ICON + 3 + font.width(total) + 8 + 6 + 4 + font.width(on) + 7;
+        int dot = 8;
+        int onlineWidth = 7 + dot + 4 + font.width(on) + 8 + ICON + 3 + font.width(total) + 7;
         int onlineLeft = right - 6 - onlineWidth;
         SporeDraw.roundedPanel(gfx, onlineLeft, nameTop, right - 6, nameTop + SporeTheme.CONTROL_H,
                 SporeTheme.CONTROL_RADIUS, SporeTheme.CONTROL_FILL, SporeTheme.CONTROL_BORDER);
         int px = onlineLeft + 7;
+        int dotY = nameTop + (SporeTheme.CONTROL_H - dot) / 2;
+        SporeDraw.roundedFill(gfx, px, dotY, px + dot, dotY + dot, 3,
+                onlineCount > 0 ? ONLINE_DOT : SporeTheme.DANGER_TEXT);
+        px += dot + 4;
+        gfx.text(font, Component.literal(on), px, nameTop + 6, SporeTheme.LABEL_COLOR, false);
+        px += font.width(on) + 8;
         gfx.blit(RenderPipelines.GUI_TEXTURED, MEMBERS, px, nameTop + (SporeTheme.CONTROL_H - ICON) / 2, 0, 0,
                 ICON, ICON, ICON, ICON, SporeTheme.LABEL_COLOR);
         px += ICON + 3;
         gfx.text(font, Component.literal(total), px, nameTop + 6, SporeTheme.LABEL_COLOR, false);
-        px += font.width(total) + 8;
-        int dotY = nameTop + SporeTheme.CONTROL_H / 2 - 3;
-        SporeDraw.roundedFill(gfx, px, dotY, px + 6, dotY + 6, 2,
-                onlineCount > 0 ? ONLINE_DOT : SporeTheme.DANGER_TEXT);
-        px += 6 + 4;
-        gfx.text(font, Component.literal(on), px, nameTop + 6, SporeTheme.LABEL_COLOR, false);
 
         // The name, then a face for each member, online first, for as many as fit.
         int textY = nameTop + 6;
@@ -658,7 +671,7 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
         int right = body.right() - SporeTheme.CARD_PADDING;
         int top = body.y() - 4;
 
-        TrustListPanel.drawButton(body, left, top, 60, RelayLang.text("relay.groups.back"), false, () -> {
+        drawIconButton(body, left, top, BACK, COG_SIZE, TrustListPanel.Tone.PLAIN, () -> {
             finishRename(true);
             chatFor = null;
         });
@@ -676,26 +689,16 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
                         null, () -> startRename(g)));
             }
         }
-        // The settings cog in a square button at the right, and the mute switch beside it. The
-        // textures are white, so the tint is the colour they come out.
+        // The settings cog in a square button at the right, and the mute switch beside it.
         int cogLeft = right - SQUARE;
-        TrustListPanel.drawButton(body, cogLeft, top, SQUARE, Component.empty(), TrustListPanel.Tone.PLAIN,
-                () -> {
-                    finishRename(true);
-                    settingsFor = g.id;
-                });
-        boolean cogHovered = SporeDraw.inside(body.mouseX(), body.mouseY(), cogLeft, top, SQUARE, SQUARE);
-        gfx.blit(RenderPipelines.GUI_TEXTURED, COG, cogLeft + (SQUARE - COG_SIZE) / 2,
-                top + (SQUARE - COG_SIZE) / 2, 0, 0, COG_SIZE, COG_SIZE, COG_SIZE, COG_SIZE,
-                cogHovered ? SporeTheme.TITLE_COLOR : SporeTheme.LABEL_COLOR);
+        drawIconButton(body, cogLeft, top, COG, COG_SIZE, TrustListPanel.Tone.PLAIN, () -> {
+            finishRename(true);
+            settingsFor = g.id;
+        });
         boolean muted = config.prefs(g.id).muted;
         int muteLeft = cogLeft - 4 - SQUARE;
-        TrustListPanel.drawButton(body, muteLeft, top, SQUARE, Component.empty(), TrustListPanel.Tone.PLAIN,
+        drawIconButton(body, muteLeft, top, muted ? SOUND_OFF : SOUND_ON, COG_SIZE, TrustListPanel.Tone.PLAIN,
                 () -> toggleGroupMute(g));
-        boolean muteHovered = SporeDraw.inside(body.mouseX(), body.mouseY(), muteLeft, top, SQUARE, SQUARE);
-        gfx.blit(RenderPipelines.GUI_TEXTURED, muted ? SOUND_OFF : SOUND_ON, muteLeft + (SQUARE - COG_SIZE) / 2,
-                top + (SQUARE - COG_SIZE) / 2, 0, 0, COG_SIZE, COG_SIZE, COG_SIZE, COG_SIZE,
-                muteHovered ? SporeTheme.TITLE_COLOR : SporeTheme.LABEL_COLOR);
         body.tooltipFor(muteLeft, top, muteLeft + SQUARE, top + SQUARE,
                 RelayLang.text(muted ? "relay.groups.chat.unmute" : "relay.groups.chat.mute"));
         body.advance(SporeTheme.CONTROL_H + 8);
@@ -1092,9 +1095,8 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
     private void drawSettings(Body body, Group g) {
         boolean owner = g.ownedBy(Groups.self());
         int top = body.y() - 4;
-        TrustListPanel.drawButton(body, body.x(), top, 60, RelayLang.text("relay.groups.back"), false,
-                () -> settingsFor = null);
-        body.graphics().text(body.font(), Component.literal(g.name), body.x() + 70, body.y(),
+        drawIconButton(body, body.x(), top, BACK, COG_SIZE, TrustListPanel.Tone.PLAIN, () -> settingsFor = null);
+        body.graphics().text(body.font(), Component.literal(g.name), body.x() + SQUARE + 8, body.y(),
                 SporeTheme.TITLE_COLOR, false);
         body.graphics().text(body.font(), Component.literal(g.serverHeading()),
                 body.right() - SporeTheme.CARD_PADDING - body.font().width(g.serverHeading()), body.y(),

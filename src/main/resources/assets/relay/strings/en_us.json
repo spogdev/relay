@@ -201,7 +201,6 @@
   "relay.groups.transfer.confirm": "Make %s the owner of %s? You'll no longer be able to change its settings.",
   "relay.groups.kick": "Kick",
   "relay.groups.kick.confirm": "Kick %s from %s?",
-  "relay.groups.back": "Back",
   "relay.groups.settings": "Settings",
   "relay.groups.settings.sharing": "Share Coordinates",
   "relay.groups.settings.sharing.desc": "Should the group share coordinates to members or just pings",

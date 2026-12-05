@@ -125,8 +125,6 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
             Identifier.fromNamespaceAndPath(TeamLocatorConstants.MOD_ID, "textures/leave.png");
     private static final Identifier BACK =
             Identifier.fromNamespaceAndPath(TeamLocatorConstants.MOD_ID, "textures/back.png");
-    /** How long a line at the top of the Groups tab stays. */
-    private static final long STATUS_MILLIS = 4000;
 
     private final TeamConfig config;
     /** Opened from the multiplayer screen: every group, under its server, and no new ones. */
@@ -173,10 +171,6 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
 
     private final List<Hit> hits = new ArrayList<>();
 
-    /** The last thing to tell the player on the Groups tab, and its colour. */
-    private Component status;
-    private int statusColor;
-    private long statusUntil;
 
     public RelayMenuScreen(Screen parent, TeamConfig config, boolean everyServer, Tab initial) {
         super(parent, RelayLang.text("relay.menu.title"), Tab.values(), initial);
@@ -332,10 +326,6 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
             case TRUST -> trust.draw(body);
             case INVITES -> drawInvites(body);
             case GROUPS -> {
-                String error = Groups.takeError();
-                if (error != null) {
-                    say(RelayLang.text(error), SporeTheme.DANGER_TEXT);
-                }
                 Group open = settingsFor != null ? Groups.get(settingsFor) : null;
                 Group chat = chatFor != null ? Groups.get(chatFor) : null;
                 if (open != null) {
@@ -352,29 +342,12 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
         }
     }
 
-    private void say(Component text, int color) {
-        status = text;
-        statusColor = color;
-        statusUntil = Util.getMillis() + STATUS_MILLIS;
-    }
-
-    /** The line at the top of the tab, until it has been up long enough to be read. */
-    private void drawStatus(Body body) {
-        if (status == null || Util.getMillis() > statusUntil) {
-            status = null;
-            return;
-        }
-        body.graphics().text(body.font(), status, body.x(), body.y(), statusColor, false);
-        body.advance(body.font().lineHeight + 8);
-    }
-
     // ------------------------------------------------------------ the cards
 
     private void drawGroups(Body body) {
         // How far the page is scrolled: the body starts CARD_PADDING below the view's top when
         // it is not, and this is the first thing on the page.
         int scroll = body.viewTop() + SporeTheme.CARD_PADDING - body.y();
-        drawStatus(body);
 
         if (everyServer) {
             Map<String, List<Group>> byServer = Groups.byServer();
@@ -538,7 +511,6 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
 
     private void createGroup(String name) {
         Groups.create(name);
-        say(RelayLang.text("relay.groups.created", name), SporeTheme.MUTED_COLOR);
     }
 
     /** Opens the Create popup, for the client gametest. */
@@ -756,7 +728,6 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
         body.tooltipFor(muteLeft, top, muteLeft + SQUARE, top + SQUARE,
                 RelayLang.text(muted ? "relay.groups.chat.unmute" : "relay.groups.chat.mute"));
         body.advance(SporeTheme.CONTROL_H + 8);
-        drawStatus(body);
 
         // The bar at the foot, then the window filling what is left between.
         int bottom = body.viewBottom() - 6;
@@ -1158,7 +1129,6 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
                 body.right() - SporeTheme.CARD_PADDING - body.font().width(g.serverHeading()), textY,
                 SporeTheme.MUTED_COLOR, false);
         body.advance(SporeTheme.ROW_HEIGHT + 6);
-        drawStatus(body);
 
         // The group's settings are the owner's to see and change; no one else is shown them.
         if (owner) {
@@ -1288,7 +1258,6 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
         }
         NameLookup.resolve(typed).whenComplete((resolved, err) -> Minecraft.getInstance().execute(() -> {
             if (resolved == null) {
-                say(RelayLang.text("relay.config.lookup_failed", typed), SporeTheme.DANGER_TEXT);
                 return;
             }
             Groups.invite(g, resolved.id(), resolved.name());

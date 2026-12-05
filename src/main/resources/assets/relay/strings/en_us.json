@@ -218,7 +218,7 @@
   "relay.groups.invite.decline": "Decline",
   "relay.groups.invite.toast": "%s invited you to a group",
   "relay.groups.invite.toast.detail": "%s. Answer from the Relay menu.",
-  "relay.groups.members": "Members (%s)",
+  "relay.groups.members": "Members",
   "relay.groups.error.offline": "Not connected to the relay. Try again in a moment.",
   "relay.groups.error.not-on-server": "Join a multiplayer server to start a group there.",
   "relay.groups.error.too-many-groups": "You're in as many groups as you can be.",

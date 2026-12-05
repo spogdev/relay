@@ -1157,7 +1157,15 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
             }
         }
 
-        body.section(RelayLang.text("relay.groups.members", g.members.size()));
+        // "Members", then the person from the group cards and how many there are.
+        Component members = RelayLang.text("relay.groups.members");
+        body.section(members);
+        int headingY = body.y() - body.font().lineHeight - 10;
+        int iconX = body.x() + body.font().width(members) + 6;
+        body.graphics().blit(RenderPipelines.GUI_TEXTURED, MEMBERS, iconX, headingY - 1, 0, 0, ICON, ICON, ICON, ICON,
+                SporeTheme.TITLE_COLOR);
+        body.graphics().text(body.font(), Component.literal(String.valueOf(g.members.size())), iconX + ICON + 3,
+                headingY, SporeTheme.TITLE_COLOR);
         body.columnHeading(RelayLang.text("relay.config.column.alerts"), 0, 2);
         body.columnHeading(RelayLang.text("relay.config.column.visibility"), 1, 2);
         body.endHeadings();

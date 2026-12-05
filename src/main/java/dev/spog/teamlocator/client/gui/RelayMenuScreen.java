@@ -1284,10 +1284,8 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
         if (listed != null) {
             Groups.invite(g, listed.getProfile().id(), listed.getProfile().name());
             inviteName.setValue("");
-            say(RelayLang.text("relay.groups.invite.sent", listed.getProfile().name()), SporeTheme.MUTED_COLOR);
             return;
         }
-        say(RelayLang.text("relay.config.lookup_pending", typed), SporeTheme.MUTED_COLOR);
         NameLookup.resolve(typed).whenComplete((resolved, err) -> Minecraft.getInstance().execute(() -> {
             if (resolved == null) {
                 say(RelayLang.text("relay.config.lookup_failed", typed), SporeTheme.DANGER_TEXT);
@@ -1295,7 +1293,6 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
             }
             Groups.invite(g, resolved.id(), resolved.name());
             inviteName.setValue("");
-            say(RelayLang.text("relay.groups.invite.sent", resolved.name()), SporeTheme.MUTED_COLOR);
         }));
     }
 

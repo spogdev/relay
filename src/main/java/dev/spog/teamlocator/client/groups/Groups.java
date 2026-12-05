@@ -87,8 +87,6 @@ public final class Groups {
     private static final Map<String, List<ChatLine>> chats = new ConcurrentHashMap<>();
     private static volatile List<Invite> invites = List.of();
     private static final Map<String, Set<UUID>> online = new ConcurrentHashMap<>();
-    /** The last refusal from the relay, as a language key, for the Groups tab to show. */
-    private static volatile String lastError;
 
     static {
         load();
@@ -200,13 +198,6 @@ public final class Groups {
         }
     }
 
-    /** The relay's last refusal as a language key, or null; reading it clears it. */
-    public static String takeError() {
-        String e = lastError;
-        lastError = null;
-        return e;
-    }
-
     public static UUID self() {
         var user = Minecraft.getInstance().getUser();
         return user != null ? user.getProfileId() : null;
@@ -298,7 +289,6 @@ public final class Groups {
      */
     public static boolean sendChat(Group g, String text) {
         if (!TeamLocatorClient.RELAY.isReady()) {
-            lastError = "relay.groups.error.offline";
             return false;
         }
         UUID self = self();
@@ -449,7 +439,6 @@ public final class Groups {
             }
         }
         if (!TeamLocatorClient.RELAY.isReady()) {
-            lastError = "relay.groups.error.offline";
             return;
         }
         TeamLocatorClient.RELAY.sendRaw(o);
@@ -545,7 +534,9 @@ public final class Groups {
                     }
                 });
             }
-            case "group-error" -> lastError = "relay.groups.error." + obj.get("reason").getAsString();
+            // The relay's refusals are not shown: the menu has no line at the top for them.
+            case "group-error" -> {
+            }
             default -> {
                 return false;
             }

@@ -209,7 +209,6 @@
   "relay.groups.invite": "Invite",
   "relay.groups.invite.player": "Player",
   "relay.groups.invite.send": "Invite",
-  "relay.groups.invite.sent": "Invited %s",
   "relay.groups.invite.cancel": "Cancel",
   "relay.groups.invited": "invited",
   "relay.groups.invites": "Invites",

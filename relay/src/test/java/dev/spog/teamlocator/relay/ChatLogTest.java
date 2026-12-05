@@ -128,6 +128,8 @@ class ChatLogTest {
     void textWithBarsAndMentionsSurvivesTheRoundTrip() {
         ChatLog.Line line = new ChatLog.Line(3, 99, ALICE.toString(), "alice", "a | b @everyone");
         assertEquals(line, ChatLog.Line.decode(line.encode()));
+        ChatLog.Line system = new ChatLog.Line(4, 99, ALICE.toString(), "alice", "", "joined", "#12ab34");
+        assertEquals(system, ChatLog.Line.decode(system.encode()));
     }
 
     @Test

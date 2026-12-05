@@ -200,6 +200,7 @@ final class Groups {
         theirs.add(g.id);
         changed(g);
         sendInvites(player);
+        system(g, "invited", player, g.invites.get(player));
     }
 
     /** The invitee's answer. Accepting puts them in under the name Mojang verified. */
@@ -221,6 +222,7 @@ final class Groups {
         sendInvites(s.uuid());
         if (accept && g.members.containsKey(s.uuid())) {
             presenceChanged(g);
+            system(g, "joined", s.uuid(), s.profileName());
         }
     }
 
@@ -240,7 +242,9 @@ final class Groups {
         if (g == null || player.equals(g.owner) || !g.members.containsKey(player)) {
             return;
         }
+        String name = g.members.get(player);
         removeMember(g, player);
+        system(g, "kicked", player, name);
     }
 
     synchronized void transfer(Session s, String groupId, UUID player) {
@@ -258,21 +262,44 @@ final class Groups {
         if (g == null || !g.members.containsKey(s.uuid())) {
             return;
         }
+        String name = g.members.get(s.uuid());
         removeMember(g, s.uuid());
+        system(g, "left", s.uuid(), name);
+    }
+
+    /**
+     * A line the relay writes in the group's chat about {@code who}, sent to every member online,
+     * the one who caused it among them. Nothing for a group that has just ended.
+     */
+    private void system(Group g, String kind, UUID who, String name) {
+        if (!byId.containsKey(g.id)) {
+            return;
+        }
+        Session ws = out.session(who);
+        String color = ws != null ? ws.pingColor : null;
+        ChatLog.Line line = chats.add(g.id, g.name, who, name, "", kind, color);
+        Messages.GroupChat message = new Messages.GroupChat(idString(g.id), who.toString(), name, "",
+                line.seq(), line.at(), kind, color);
+        for (UUID m : g.members.keySet()) {
+            Session ms = out.session(m);
+            if (ms != null) {
+                out.send(ms, message);
+            }
+        }
     }
 
     /**
      * A chat message to the group: kept in its history, and sent to every other member connected
      * to the relay, wherever they are playing. The text comes here already sanitised.
      */
-    synchronized void chat(Session s, String groupId, String text) {
+    synchronized void chat(Session s, String groupId, String text, String color) {
         Group g = byId.get(parseId(groupId));
         if (g == null || text.isEmpty() || !g.members.containsKey(s.uuid())) {
             return;
         }
-        ChatLog.Line line = chats.add(g.id, g.name, s.uuid(), g.members.get(s.uuid()), text);
+        ChatLog.Line line = chats.add(g.id, g.name, s.uuid(), g.members.get(s.uuid()), text, null, color);
         Messages.GroupChat message = new Messages.GroupChat(idString(g.id), s.uuid().toString(),
-                line.name(), text, line.seq(), line.at());
+                line.name(), text, line.seq(), line.at(), null, color);
         for (UUID m : g.members.keySet()) {
             Session ms = m.equals(s.uuid()) ? null : out.session(m);
             if (ms != null) {
@@ -291,7 +318,8 @@ final class Groups {
         chats.page(g.id, before, page -> {
             List<Messages.GroupHistory.Line> lines = new ArrayList<>();
             for (ChatLog.Line l : page.lines()) {
-                lines.add(new Messages.GroupHistory.Line(l.seq(), l.at(), l.from(), l.name(), l.text()));
+                lines.add(new Messages.GroupHistory.Line(l.seq(), l.at(), l.from(), l.name(), l.text(),
+                        l.kind(), l.color()));
             }
             out.send(s, new Messages.GroupHistory(id, before, lines, page.more()));
         });

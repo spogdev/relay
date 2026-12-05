@@ -49,8 +49,8 @@ public final class Group {
         return false;
     }
 
-    /** A heading for the group's server: the owner's name for it, else its address. */
+    /** A heading for the group's server: its address, as this player's server list has it. */
     public String serverHeading() {
-        return label != null && !label.isBlank() ? label : server;
+        return Groups.address(server);
     }
 }

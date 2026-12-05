@@ -580,8 +580,10 @@ public final class Messages {
     //   group-kick {group, player}             owner only
     //   group-transfer {group, player}         owner only
     //   group-leave {group}
-    //   group-chat {group, text}               a member; sent on to the other members as
-    //                                          group-chat {group, from, name, text, seq, at}
+    //   group-chat {group, text, color?}       a member; sent on to the other members as
+    //                                          group-chat {group, from, name, text, seq, at, kind, color}
+    //                                          -- kind set for the relay's own lines, sent to every
+    //                                          member: invited, joined, left, kicked
     //   group-history {group, before?}         a member; a page of older lines comes back as
     //                                          group-history {group, before, lines, more}
 
@@ -672,14 +674,21 @@ public final class Messages {
         /** Its place in the group's history, and when the relay took it, in epoch millis. */
         public long seq;
         public long at;
+        /** Null for a message; else what happened to {@code from}: invited, joined, left, kicked. */
+        public String kind;
+        /** {@code from}'s ping colour, {@code #rrggbb}, or null if not known. */
+        public String color;
 
-        public GroupChat(String group, String from, String name, String text, long seq, long at) {
+        public GroupChat(String group, String from, String name, String text, long seq, long at,
+                         String kind, String color) {
             this.group = group;
             this.from = from;
             this.name = name;
             this.text = text;
             this.seq = seq;
             this.at = at;
+            this.kind = kind;
+            this.color = color;
         }
     }
 
@@ -699,13 +708,17 @@ public final class Messages {
             public String from;
             public String name;
             public String text;
+            public String kind;
+            public String color;
 
-            public Line(long seq, long at, String from, String name, String text) {
+            public Line(long seq, long at, String from, String name, String text, String kind, String color) {
                 this.seq = seq;
                 this.at = at;
                 this.from = from;
                 this.name = name;
                 this.text = text;
+                this.kind = kind;
+                this.color = color;
             }
         }
 

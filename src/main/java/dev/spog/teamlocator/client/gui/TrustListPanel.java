@@ -355,10 +355,10 @@ public final class TrustListPanel {
     static void drawFace(net.minecraft.client.gui.GuiGraphicsExtractor graphics, UUID id, int x, int y) {
         Minecraft mc = Minecraft.getInstance();
         PlayerSkin skin;
-        if (id != null && mc.getConnection() != null) {
+        if (id != null) {
+            // Fetched from Mojang when the tab list has no entry, so a face shows from the
+            // multiplayer screen and for players on other servers too.
             skin = Skins.of(mc, id);
-        } else if (id != null) {
-            skin = DefaultPlayerSkin.get(id);
         } else {
             skin = DefaultPlayerSkin.getDefaultSkin();
         }

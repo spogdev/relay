@@ -178,13 +178,30 @@ public class TeamConfig {
      * must be on when {@link #invitesFrom} asks for one.
      */
     public Set<String> knownServers = new HashSet<>();
+    /** For each server joined, by relay scope, the address it was joined by, as typed in the server list. */
+    public java.util.Map<String, String> serverAddresses = new java.util.HashMap<>();
 
-    /** Notes a server joined, for {@link #knownServers}. */
-    public void rememberServer(String scope) {
-        if (scope != null && !"singleplayer".equals(scope) && knownServers.add(scope)) {
+    /** Notes a server joined, for {@link #knownServers} and {@link #serverAddresses}. */
+    public void rememberServer(String scope, String typed) {
+        if (scope == null || "singleplayer".equals(scope)) {
+            return;
+        }
+        boolean changed = knownServers.add(scope);
+        if (typed != null && !typed.isBlank() && !typed.trim().equals(serverAddresses.get(scope))) {
+            serverAddresses.put(scope, typed.trim());
+            changed = true;
+        }
+        if (changed) {
             save();
         }
     }
+
+    /** Where the multiplayer screen's Groups button goes. */
+    public enum ButtonCorner { TOP_LEFT, TOP_RIGHT, BOTTOM_LEFT, BOTTOM_RIGHT }
+
+    /** Whether the multiplayer screen has a Groups button at all. */
+    public boolean groupsButton = true;
+    public ButtonCorner groupsButtonPosition = ButtonCorner.TOP_RIGHT;
     /**
      * Minimum gap between pings accepted from any <em>one</em> player, in seconds; 0 is no limit.
      * Per-sender rather than global, so one teammate spamming pings cannot stop everyone else's from
@@ -434,7 +451,8 @@ public class TeamConfig {
     /** What {@link #resetSettings} leaves alone: the trust lists, and which one is in use. */
     private static final java.util.Set<String> KEPT_ON_RESET =
             java.util.Set.of("global", "servers", "serverModes", "activeMode", "groupPrefs", "nicknames",
-                    "lastGroupSent", "lastGroupReceived", "knownServers");
+                    "lastGroupSent", "lastGroupReceived", "knownServers",
+                    "serverAddresses");
 
     /**
      * Every setting back to its default, keeping the trust lists. Copies each saved field from a
@@ -479,6 +497,8 @@ public class TeamConfig {
         if (defaultGroupChat == null) defaultGroupChat = DefaultGroupChat.LAST_SENT;
         if (invitesFrom == null) invitesFrom = InvitesFrom.EVERYONE;
         if (knownServers == null) knownServers = new HashSet<>();
+        if (serverAddresses == null) serverAddresses = new java.util.HashMap<>();
+        if (groupsButtonPosition == null) groupsButtonPosition = ButtonCorner.TOP_RIGHT;
         if (hudScale < 0.5 || hudScale > 2.0) hudScale = 1.0;
         if (hudAlign == null) hudAlign = HudAlign.LEFT;
         // Carry the pre-enum boolean over once, then drop it so it never overrides the enum again.

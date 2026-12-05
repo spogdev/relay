@@ -89,6 +89,7 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
     private final SporeDropdown<TeamConfig.PathPearls> pathPearls;
     private final SporeDropdown<TeamConfig.DefaultGroupChat> defaultGroupChat;
     private final SporeDropdown<TeamConfig.InvitesFrom> invitesFrom;
+    private final SporeDropdown<TeamConfig.ButtonCorner> buttonCorner;
 
     private final TrustListPanel trust;
     private final SporeTextBox chatPrefixInput;
@@ -128,6 +129,10 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
         });
         defaultGroupChat = new SporeDropdown<>(value -> {
             config.defaultGroupChat = value;
+            config.save();
+        });
+        buttonCorner = new SporeDropdown<>(value -> {
+            config.groupsButtonPosition = value;
             config.save();
         });
         invitesFrom = new SporeDropdown<>(value -> {
@@ -409,6 +414,18 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
                         RelayLang.text("relay.config.invites_from.no_one").getString())));
         body.dropdown(RelayLang.text("relay.config.invites_from"), invitesFrom, config.invitesFrom,
                 RelayLang.text("relay.config.invites_from.desc"));
+
+        body.section(RelayLang.text("relay.config.section.groups_button"));
+        body.toggle(RelayLang.text("relay.config.groups_button"), config.groupsButton,
+                RelayLang.text("relay.config.groups_button.desc"), on -> {
+                    config.groupsButton = on;
+                    config.save();
+                });
+        buttonCorner.setEnumEntries(TeamConfig.ButtonCorner.values(), value -> RelayLang.text(
+                "relay.config.groups_button_position." + value.name().toLowerCase(java.util.Locale.ROOT)).getString());
+        buttonCorner.setEnabled(config.groupsButton);
+        body.dropdown(RelayLang.text("relay.config.groups_button_position"), buttonCorner,
+                config.groupsButtonPosition, RelayLang.text("relay.config.groups_button_position.desc"));
     }
 
     private void drawGeneral(Body body) {

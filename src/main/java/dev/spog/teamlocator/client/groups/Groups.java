@@ -5,7 +5,9 @@ import com.google.gson.GsonBuilder;
 import com.google.gson.JsonObject;
 import com.google.gson.reflect.TypeToken;
 import dev.spog.teamlocator.TeamLocatorConstants;
+import dev.spog.teamlocator.client.PingPalette;
 import dev.spog.teamlocator.client.RelayChatMessages;
+import dev.spog.teamlocator.client.RelayLang;
 import dev.spog.teamlocator.client.RelayToasts;
 import dev.spog.teamlocator.client.TeamLocatorClient;
 import dev.spog.teamlocator.client.config.TeamConfig;
@@ -53,7 +55,16 @@ public final class Groups {
      * One chat message in a group: its place in the group's history (-1 for one sent from here,
      * until the history is loaded again), who sent it, by UUID and name, and when.
      */
-    public record ChatLine(long seq, UUID from, String name, String text, long at) {
+    public record ChatLine(long seq, UUID from, String name, String text, long at, String kind, String color) {
+        /** A message, rather than a line the relay wrote about someone being invited, joining or leaving. */
+        public boolean message() {
+            return kind == null;
+        }
+
+        /** The player's ping colour as ARGB: theirs when the relay knew it, else their first. */
+        public int argb() {
+            return PingPalette.argb(color != null ? color : from != null ? PingPalette.forPlayer(from, 0) : null);
+        }
     }
 
     /** How many messages each group's chat keeps here; older ones drop off the top. */
@@ -282,10 +293,12 @@ public final class Groups {
             lastError = "relay.groups.error.offline";
             return false;
         }
-        send("group-chat", "group", g.id, "text", text);
         UUID self = self();
+        String color = self != null ? PingPalette.forPlayer(self, TeamLocatorClient.CONFIG.pingColorIndex) : null;
+        send("group-chat", "group", g.id, "text", text, "color", color);
         var user = Minecraft.getInstance().getUser();
-        addChat(g, new ChatLine(-1, self, user != null ? user.getName() : "", text, System.currentTimeMillis()));
+        addChat(g, new ChatLine(-1, self, user != null ? user.getName() : "", text, System.currentTimeMillis(),
+                null, color));
         TeamConfig config = TeamLocatorClient.CONFIG;
         config.lastGroupSent = g.id;
         config.save();
@@ -300,9 +313,64 @@ public final class Groups {
         }
         TeamConfig config = TeamLocatorClient.CONFIG;
         if (config.groupChatForwarding && !muted(g, line.from())) {
-            RelayChatMessages.showGroup(g.name, config.displayName(String.valueOf(line.from()), line.name()),
-                    line.text());
+            String who = config.displayName(String.valueOf(line.from()), line.name());
+            if (line.message()) {
+                RelayChatMessages.showGroup(g.name, who, line.text());
+            } else {
+                RelayChatMessages.showGroupEvent(g.name, who, systemText(line.kind()));
+            }
         }
+    }
+
+    /** What a line the relay wrote says after the player's name: "joined the group" and so on. */
+    public static String systemText(String kind) {
+        return RelayLang.text("relay.groups.system." + kind).getString();
+    }
+
+    /**
+     * How a group's server is shown: the address this player has it under in their server list,
+     * rather than the numeric one the relay knows it by, where it can be found.
+     */
+    public static String address(String scope) {
+        if (scope == null) {
+            return "";
+        }
+        String typed = TeamLocatorClient.CONFIG.serverAddresses.get(scope);
+        if (typed != null && !typed.isBlank()) {
+            return typed;
+        }
+        for (String ip : serverListAddresses()) {
+            String key = ip.trim().toLowerCase(java.util.Locale.ROOT);
+            if (key.equals(scope) || (key + ":25565").equals(scope)) {
+                return ip;
+            }
+        }
+        return scope.endsWith(":25565") ? scope.substring(0, scope.length() - ":25565".length()) : scope;
+    }
+
+    private static List<String> listed = List.of();
+    private static long listedAt;
+
+    /** The addresses in the server list, read again every few seconds at most. */
+    private static List<String> serverListAddresses() {
+        long now = System.currentTimeMillis();
+        if (now - listedAt > 5000) {
+            listedAt = now;
+            List<String> out = new ArrayList<>();
+            try {
+                var list = new net.minecraft.client.multiplayer.ServerList(Minecraft.getInstance());
+                list.load();
+                for (int i = 0; i < list.size(); i++) {
+                    if (list.get(i).ip != null) {
+                        out.add(list.get(i).ip);
+                    }
+                }
+            } catch (RuntimeException e) {
+                TeamLocatorConstants.LOGGER.debug("Could not read the server list", e);
+            }
+            listed = out;
+        }
+        return listed;
     }
 
     /** Whether this player has muted the group, or the member within it. */
@@ -441,7 +509,10 @@ public final class Groups {
     private static ChatLine line(JsonObject o) {
         return new ChatLine(o.has("seq") ? o.get("seq").getAsLong() : -1,
                 UUID.fromString(o.get("from").getAsString()), o.get("name").getAsString(),
-                o.get("text").getAsString(), o.has("at") ? o.get("at").getAsLong() : System.currentTimeMillis());
+                o.has("text") ? o.get("text").getAsString() : "",
+                o.has("at") ? o.get("at").getAsLong() : System.currentTimeMillis(),
+                o.has("kind") && !o.get("kind").isJsonNull() ? o.get("kind").getAsString() : null,
+                o.has("color") && !o.get("color").isJsonNull() ? o.get("color").getAsString() : null);
     }
 
     private static void onGame(Runnable r) {
@@ -498,9 +569,14 @@ public final class Groups {
 
     /** For tests: a chat message as if the relay had sent it. */
     public static void chatForTest(Group g, UUID from, String name, String text) {
+        eventForTest(g, from, name, text, null);
+    }
+
+    /** For tests: a line the relay wrote, of this kind, about {@code from}. */
+    public static void eventForTest(Group g, UUID from, String name, String text, String kind) {
         chats.computeIfAbsent(g.id, k -> new ArrayList<>())
                 .add(new ChatLine(chats.getOrDefault(g.id, List.of()).size() + 1, from, name, text,
-                        System.currentTimeMillis()));
+                        System.currentTimeMillis(), kind, null));
     }
 
     /** For tests: forget everything. */

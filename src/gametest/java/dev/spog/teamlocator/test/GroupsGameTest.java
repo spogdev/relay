@@ -139,6 +139,10 @@ public class GroupsGameTest implements FabricClientGameTest {
                 context.runOnClient(client -> {
                     UUID self = client.getUser().getProfileId();
                     Group crew = Groups.get("a1");
+                    Groups.eventForTest(crew, GRUMM, "Grumm", "", "invited");
+                    Groups.eventForTest(crew, GRUMM, "Grumm", "", "joined");
+                    Groups.eventForTest(crew, JEB, "jeb_", "", "kicked");
+                    Groups.eventForTest(crew, JEB, "jeb_", "", "left");
                     Groups.chatForTest(crew, NOTCH, "Notch", "Anyone up for the nether tonight?");
                     Groups.chatForTest(crew, JEB, "jeb_", "I'll bring the obsidian");
                     Groups.chatForTest(crew, self, client.getUser().getName(),
@@ -233,6 +237,21 @@ public class GroupsGameTest implements FabricClientGameTest {
             check(found, "the multiplayer screen has a Groups button");
         });
         context.takeScreenshot("relay-groups-multiplayer-button");
+        context.runOnClient(client -> TeamLocatorClient.CONFIG.groupsButtonPosition = TeamConfig.ButtonCorner.BOTTOM_LEFT);
+        JoinMultiplayerScreen moved = context.computeOnClient(client -> new JoinMultiplayerScreen(new TitleScreen()));
+        context.setScreen(() -> moved);
+        context.waitTicks(3);
+        context.runOnClient(client -> {
+            boolean found = false;
+            for (var child : new ArrayList<>(moved.children())) {
+                if (child instanceof SporeButton button && button.getMessage().getString().equals("Groups")) {
+                    found = button.getX() == 6 && button.getY() == moved.height - 26;
+                }
+            }
+            check(found, "the Groups button moves to the corner the config picks");
+            TeamLocatorClient.CONFIG.groupsButtonPosition = TeamConfig.ButtonCorner.TOP_RIGHT;
+        });
+        context.takeScreenshot("relay-groups-multiplayer-button-moved");
         RelayMenuScreen everywhere = context.computeOnClient(client ->
                 new RelayMenuScreen(multiplayer, TeamLocatorClient.CONFIG, true, RelayMenuScreen.Tab.GROUPS));
         context.setScreen(() -> everywhere);

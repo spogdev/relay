@@ -26,6 +26,7 @@ import java.util.function.Predicate;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Groups over real sockets: who hears what, who may do what, and that they survive a restart. */
@@ -348,7 +349,7 @@ class GroupsTest {
         String id = groupOf(alice, bob);
 
         alice.send("group-chat", "group", id, "text", "  hello team  ");
-        JsonObject heard = bob.await("group-chat", o -> true);
+        JsonObject heard = bob.await("group-chat", o -> !o.has("kind"));
         assertNotNull(heard, "a member on another server still hears it");
         assertEquals(id, heard.get("group").getAsString());
         assertEquals(uuidOf("alice").toString(), heard.get("from").getAsString());
@@ -356,15 +357,22 @@ class GroupsTest {
 
         carol.send("group-chat", "group", id, "text", "let me in");
         Thread.sleep(300);
-        assertFalse(alice.saw("group-chat"), "the sender doesn't hear itself, nor does an outsider get through");
+        assertNull(alice.await("group-chat", o -> !o.has("kind")),
+                "the sender doesn't hear itself, nor does an outsider get through");
         assertFalse(carol.saw("group-chat"));
-        assertEquals(1, heard.get("seq").getAsLong(), "the first line of the group's history");
+        assertEquals(3, heard.get("seq").getAsLong(), "after the invite and the join");
+        JsonObject joined = alice.await("group-chat", o -> o.has("kind") && "joined".equals(o.get("kind").getAsString()));
+        assertNotNull(joined, "the group hears who joined");
+        assertEquals(uuidOf("bob").toString(), joined.get("from").getAsString());
+        assertNotNull(alice.await("group-chat", o -> o.has("kind") && "invited".equals(o.get("kind").getAsString())),
+                "and who was invited");
 
         bob.send("group-history", "group", id);
         JsonObject history = bob.await("group-history", o -> true);
         assertNotNull(history, "a member gets the history");
-        assertEquals(1, history.getAsJsonArray("lines").size());
-        assertEquals("hello team", history.getAsJsonArray("lines").get(0).getAsJsonObject().get("text").getAsString());
+        assertEquals(3, history.getAsJsonArray("lines").size());
+        assertEquals("hello team", history.getAsJsonArray("lines").get(2).getAsJsonObject().get("text").getAsString());
+        assertEquals("invited", history.getAsJsonArray("lines").get(0).getAsJsonObject().get("kind").getAsString());
         carol.send("group-history", "group", id);
         Thread.sleep(300);
         assertFalse(carol.saw("group-history"), "an outsider gets none");

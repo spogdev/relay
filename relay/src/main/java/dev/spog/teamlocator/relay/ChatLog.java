@@ -77,11 +77,25 @@ final class ChatLog {
         }
     }
 
-    /** One line of chat. {@code seq} counts up from 1 in each group and orders its history. */
-    record Line(long seq, long at, String from, String name, String text) {
-        /** {@code seq|at|uuid|name|text}: names and UUIDs hold no bars, and the text comes last. */
+    /**
+     * One line of chat. {@code seq} counts up from 1 in each group and orders its history.
+     * {@code kind} is null for a message, or what happened for a line the relay wrote itself --
+     * {@code invited}, {@code joined}, {@code left} or {@code kicked} -- with {@code from} and
+     * {@code name} the player it happened to. {@code color} is that player's ping colour,
+     * {@code #rrggbb}, or null if it was not known.
+     */
+    record Line(long seq, long at, String from, String name, String text, String kind, String color) {
+        Line(long seq, long at, String from, String name, String text) {
+            this(seq, at, from, name, text, null, null);
+        }
+
+        /**
+         * {@code seq|at|[kind:]uuid[@color]|name|text}: names, UUIDs, kinds and colours hold no
+         * bars, and the text comes last.
+         */
         String encode() {
-            return seq + "|" + at + "|" + from + "|" + name + "|" + text;
+            String who = (kind != null ? kind + ":" : "") + from + (color != null ? "@" + color : "");
+            return seq + "|" + at + "|" + who + "|" + name + "|" + text;
         }
 
         static Line decode(String raw) {
@@ -90,7 +104,20 @@ final class ChatLog {
                 return null;
             }
             try {
-                return new Line(Long.parseLong(p[0]), Long.parseLong(p[1]), p[2], p[3], p[4]);
+                String who = p[2];
+                String kind = null;
+                String color = null;
+                int colon = who.indexOf(':');
+                if (colon >= 0) {
+                    kind = who.substring(0, colon);
+                    who = who.substring(colon + 1);
+                }
+                int at = who.indexOf('@');
+                if (at >= 0) {
+                    color = who.substring(at + 1);
+                    who = who.substring(0, at);
+                }
+                return new Line(Long.parseLong(p[0]), Long.parseLong(p[1]), who, p[3], p[4], kind, color);
             } catch (NumberFormatException e) {
                 return null;
             }
@@ -194,9 +221,15 @@ final class ChatLog {
 
     /** Adds a line to the group's history and returns it, numbered and stamped. */
     synchronized Line add(long group, String groupName, UUID from, String name, String text) {
+        return add(group, groupName, from, name, text, null, null);
+    }
+
+    /** Adds a message or, with a {@code kind}, a line about something that happened; see {@link Line}. */
+    synchronized Line add(long group, String groupName, UUID from, String name, String text, String kind,
+                          String color) {
         GroupLog log = logs.computeIfAbsent(group, k -> new GroupLog());
         log.name = groupName;
-        Line line = new Line(log.nextSeq, System.currentTimeMillis(), from.toString(), name, text);
+        Line line = new Line(log.nextSeq, System.currentTimeMillis(), from.toString(), name, text, kind, color);
         journal(group, line);
         log.append(line, recentMax);
         if (archive == null) {

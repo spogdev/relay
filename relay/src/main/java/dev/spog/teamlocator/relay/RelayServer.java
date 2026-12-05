@@ -352,7 +352,8 @@ public final class RelayServer extends WebSocketServer {
             case "group-kick" -> groups.kick(session, group, UUID.fromString(str(obj, "player")));
             case "group-transfer" -> groups.transfer(session, group, UUID.fromString(str(obj, "player")));
             case "group-leave" -> groups.leave(session, group);
-            case "group-chat" -> groups.chat(session, group, sanitize(str(obj, "text"), MAX_CHAT_LENGTH));
+            case "group-chat" -> groups.chat(session, group, sanitize(str(obj, "text"), MAX_CHAT_LENGTH),
+                    RelayRouter.resolvePingColor(session.uuid(), str(obj, "color"), dashboard.pingColor(session.uuid())));
             case "group-history" -> groups.history(session, group,
                     obj.has("before") && obj.get("before").isJsonPrimitive() ? obj.get("before").getAsLong() : null);
             default -> LOG.debug("unknown group message {}", type);

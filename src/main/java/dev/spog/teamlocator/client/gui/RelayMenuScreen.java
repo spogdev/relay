@@ -80,8 +80,16 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
     private static final int FACE_GAP = 3;
     /** Laid over an offline member's face, so who is on stands out. */
     private static final int OFFLINE_SHADE = 0xAA13181F;
-    /** One line of chat, and the padding inside the chat window. */
+    /** The padding inside the chat window, and the face or icon each message starts with. */
     private static final int CHAT_PAD = 6;
+    private static final int CHAT_HEAD = 8;
+    private static final int ICON = 16;
+    private static final Identifier ICON_JOINED =
+            Identifier.fromNamespaceAndPath(TeamLocatorConstants.MOD_ID, "textures/member_joined.png");
+    private static final Identifier ICON_INVITED =
+            Identifier.fromNamespaceAndPath(TeamLocatorConstants.MOD_ID, "textures/member_invited.png");
+    private static final Identifier ICON_LEFT =
+            Identifier.fromNamespaceAndPath(TeamLocatorConstants.MOD_ID, "textures/member_left.png");
     /** The dark box the cards sit in: its fill, and how far the cards sit inside its edge. */
     private static final int CARDS_BOX_FILL = 0xFF0B0F14;
     private static final int CARDS_BOX_PAD = 8;
@@ -340,8 +348,7 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
                 return;
             }
             byServer.forEach((server, groups) -> {
-                body.section(Component.literal(groups.get(0).serverHeading()),
-                        groups.get(0).serverHeading().equals(server) ? null : Component.literal(server));
+                body.section(Component.literal(groups.get(0).serverHeading()));
                 drawCards(body, groups);
             });
             return;
@@ -387,7 +394,7 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
             body.graphics().text(body.font(), Component.literal(invite.name()), body.x(), body.y(),
                     SporeTheme.TITLE_COLOR, false);
             String detail = RelayLang.text("relay.groups.invite.from", invite.from(),
-                    invite.label() == null || invite.label().isBlank() ? invite.server() : invite.label())
+                    Groups.address(invite.server()))
                     .getString();
             int room = body.controlX(60 + 5 + 60) - 8 - (end + 6);
             body.graphics().text(body.font(), body.font().plainSubstrByWidth(detail, Math.max(room, 0)),
@@ -625,28 +632,47 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
                     SporeTheme.MUTED_COLOR, false);
             return;
         }
-        UUID self = Groups.self();
         int lineH = font.lineHeight + 2;
+        int textLeft = left + CHAT_PAD + CHAT_HEAD + 3;
+        int wrap = right - CHAT_PAD - 6 - textLeft;
+        // Each message as its wrapped lines, with the face or icon its first line starts with.
         List<net.minecraft.util.FormattedCharSequence> lines = new ArrayList<>();
+        List<Groups.ChatLine> heads = new ArrayList<>();
+        List<Integer> heights = new ArrayList<>();
         for (Groups.ChatLine line : chat) {
-            boolean mine = line.from() != null && line.from().equals(self);
-            Component text = Component.literal(config.displayName(String.valueOf(line.from()), line.name()) + "  ")
-                    .withColor(mine ? SporeTheme.GO_TEXT : SporeTheme.TITLE_COLOR)
-                    .append(Component.literal(line.text()).withColor(SporeTheme.LABEL_COLOR));
-            lines.addAll(font.split(text, right - left - 2 * CHAT_PAD - 6));
+            String who = config.displayName(String.valueOf(line.from()), line.name());
+            Component text = Component.literal(who).withColor(line.argb());
+            text = line.message()
+                    ? ((net.minecraft.network.chat.MutableComponent) text).append(
+                            Component.literal("  " + line.text()).withColor(SporeTheme.LABEL_COLOR))
+                    : ((net.minecraft.network.chat.MutableComponent) text).append(
+                            Component.literal(" " + Groups.systemText(line.kind())).withColor(SporeTheme.MUTED_COLOR));
+            List<net.minecraft.util.FormattedCharSequence> split = font.split(text, wrap);
+            for (int i = 0; i < split.size(); i++) {
+                lines.add(split.get(i));
+                heads.add(i == 0 ? line : null);
+                // A line about the group stands as tall as its icon, drawn at its own size.
+                heights.add(i == 0 && !line.message() ? ICON + 2 : lineH);
+            }
         }
         int innerTop = top + CHAT_PAD;
         int innerBottom = bottom - CHAT_PAD;
         int view = innerBottom - innerTop;
-        int total = lines.size() * lineH - 2;
+        int total = -2;
+        for (int h : heights) {
+            total += h;
+        }
         // Scrolled to the top, or not yet filling the window: the next older page, if any.
         if (chatScroll >= total - view && Groups.chatHasMore(g.id)) {
             Groups.requestHistory(g, true);
         }
-        if (loading || Groups.chatHasMore(g.id)) {
+        boolean banner = loading || Groups.chatHasMore(g.id);
+        if (banner) {
             // A line at the top for what is still to come, kept above the oldest message.
             lines.add(0, Component.literal(RelayLang.text(loading ? "relay.groups.chat.loading"
                     : "relay.groups.chat.older").getString()).withColor(SporeTheme.MUTED_COLOR).getVisualOrderText());
+            heads.add(0, null);
+            heights.add(0, lineH);
             total += lineH;
         }
         chatMax = Math.max(0, total - view);
@@ -657,15 +683,44 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
         if (clipBottom > clipTop) {
             gfx.enableScissor(left + 1, clipTop, right - 1, clipBottom);
             int y = innerBottom - total + chatScroll;
-            for (var line : lines) {
-                if (y + lineH > clipTop && y < clipBottom) {
-                    gfx.text(font, line, left + CHAT_PAD, y, SporeTheme.LABEL_COLOR, false);
+            for (int i = 0; i < lines.size(); i++) {
+                int h = heights.get(i);
+                if (y + h > clipTop && y < clipBottom) {
+                    Groups.ChatLine head = heads.get(i);
+                    int textY = y + (h - lineH) / 2;
+                    if (head != null) {
+                        drawHead(gfx, head, left + CHAT_PAD, y, textY);
+                    }
+                    int x = banner && i == 0 ? left + CHAT_PAD
+                            : head != null && !head.message() ? left + CHAT_PAD + ICON + 3 : textLeft;
+                    gfx.text(font, lines.get(i), x, textY, SporeTheme.LABEL_COLOR, false);
                 }
-                y += lineH;
+                y += h;
             }
             gfx.disableScissor();
         }
         SporeDraw.scrollbar(gfx, right - 5, top + 3, bottom - top - 6, view, total, chatMax - chatScroll);
+    }
+
+    /**
+     * A message's sender's face, or for a line about the group, its icon: joined, invited, or left
+     * and kicked alike. Faces at the size of a line; icons at their own 16 pixels, as their badges
+     * are a pixel thick and vanish at any smaller size.
+     */
+    private static void drawHead(GuiGraphicsExtractor gfx, Groups.ChatLine line, int x, int rowTop, int textY) {
+        if (line.message()) {
+            Minecraft mc = Minecraft.getInstance();
+            net.minecraft.client.gui.components.PlayerFaceExtractor.extractRenderState(gfx,
+                    line.from() != null ? dev.spog.teamlocator.client.Skins.of(mc, line.from())
+                            : net.minecraft.client.resources.DefaultPlayerSkin.getDefaultSkin(), x, textY, CHAT_HEAD);
+            return;
+        }
+        Identifier icon = switch (line.kind()) {
+            case "joined" -> ICON_JOINED;
+            case "invited" -> ICON_INVITED;
+            default -> ICON_LEFT;
+        };
+        gfx.blit(RenderPipelines.GUI_TEXTURED, icon, x, rowTop + 1, 0, 0, ICON, ICON, ICON, ICON);
     }
 
     private void sendChat(Group g) {

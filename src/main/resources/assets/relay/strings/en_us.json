@@ -254,5 +254,18 @@
   "relay.menu.tab.invites": "Invites",
   "relay.groups.invites.none": "No invites right now",
   "relay.groups.chat.loading": "Loading messages...",
-  "relay.groups.chat.older": "Scroll up for older messages"
+  "relay.groups.chat.older": "Scroll up for older messages",
+  "relay.groups.system.invited": "was invited to join the group",
+  "relay.groups.system.joined": "joined the group",
+  "relay.groups.system.left": "left the group",
+  "relay.groups.system.kicked": "was kicked from the group",
+  "relay.config.section.groups_button": "Multiplayer Menu",
+  "relay.config.groups_button": "Groups Button",
+  "relay.config.groups_button.desc": "Show a Groups button in the multiplayer menu",
+  "relay.config.groups_button_position": "Groups Button Position",
+  "relay.config.groups_button_position.desc": "Where the groups button should be located in the multiplayer menu",
+  "relay.config.groups_button_position.top_left": "Top Left",
+  "relay.config.groups_button_position.top_right": "Top Right",
+  "relay.config.groups_button_position.bottom_left": "Bottom Left",
+  "relay.config.groups_button_position.bottom_right": "Bottom Right"
 }

@@ -63,6 +63,12 @@ public final class RelayChatMessages {
                 .append(Component.literal(text).withStyle(BODY_COLOR)));
     }
 
+    /** Show a line about the group, as {@code [<group>] <player> joined the group}. */
+    public static void showGroupEvent(String group, String player, String what) {
+        RelayChat.send(Component.literal("[" + group + "]").withStyle(PREFIX_COLOR)
+                .append(Component.literal(" " + player + " " + what).withStyle(ChatFormatting.GRAY)));
+    }
+
     /**
      * Show a waypoint someone shared, with a click-to-add prompt.
      *

@@ -6,7 +6,7 @@ import dev.spog.teamlocator.client.config.TrustEntry;
 import dev.spog.teamlocator.client.groups.Group;
 import dev.spog.teamlocator.client.groups.Groups;
 import dev.spog.teamlocator.client.gui.RelayMenuScreen;
-import dev.spog.spore.ui.widget.SporeButton;
+import net.minecraft.client.gui.components.Button;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestDedicatedServerConnection;
@@ -245,7 +245,7 @@ public class GroupsGameTest implements FabricClientGameTest {
         context.runOnClient(client -> {
             boolean found = false;
             for (var child : new ArrayList<>(multiplayer.children())) {
-                if (child instanceof SporeButton button && button.getMessage().getString().equals("Groups")) {
+                if (child instanceof Button button && button.getMessage().getString().equals("Groups")) {
                     found = true;
                 }
             }
@@ -259,7 +259,7 @@ public class GroupsGameTest implements FabricClientGameTest {
         context.runOnClient(client -> {
             boolean found = false;
             for (var child : new ArrayList<>(moved.children())) {
-                if (child instanceof SporeButton button && button.getMessage().getString().equals("Groups")) {
+                if (child instanceof Button button && button.getMessage().getString().equals("Groups")) {
                     found = button.getX() == 6 && button.getY() == moved.height - 26;
                 }
             }

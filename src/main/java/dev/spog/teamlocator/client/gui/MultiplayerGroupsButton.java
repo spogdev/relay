@@ -1,6 +1,5 @@
 package dev.spog.teamlocator.client.gui;
 
-import dev.spog.spore.ui.widget.SporeButton;
 import dev.spog.teamlocator.client.RelayLang;
 import dev.spog.teamlocator.client.TeamLocatorClient;
 import dev.spog.teamlocator.client.config.TeamConfig;
@@ -8,6 +7,7 @@ import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
 import net.fabricmc.fabric.api.client.screen.v1.Screens;
+import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen;
 
 /**
@@ -34,10 +34,12 @@ public final class MultiplayerGroupsButton {
                     || config.groupsButtonPosition == TeamConfig.ButtonCorner.BOTTOM_RIGHT;
             int x = right ? width - WIDTH - 6 : 6;
             int y = bottom ? height - HEIGHT - 6 : 6;
-            Screens.getWidgets(screen).add(new SporeButton(x, y, WIDTH, HEIGHT,
-                    RelayLang.text("relay.groups.button"), SporeButton.Style.PANEL,
-                    button -> client.setScreenAndShow(new RelayMenuScreen(screen, TeamLocatorClient.CONFIG,
-                            true, RelayMenuScreen.Tab.GROUPS))));
+            // Vanilla's own button, so it looks like the rest of the screen's.
+            Screens.getWidgets(screen).add(Button.builder(RelayLang.text("relay.groups.button"),
+                            button -> client.setScreenAndShow(new RelayMenuScreen(screen, TeamLocatorClient.CONFIG,
+                                    true, RelayMenuScreen.Tab.GROUPS)))
+                    .bounds(x, y, WIDTH, HEIGHT)
+                    .build());
         });
     }
 }

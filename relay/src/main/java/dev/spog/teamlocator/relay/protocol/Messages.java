@@ -580,7 +580,8 @@ public final class Messages {
     //   group-kick {group, player}             owner only
     //   group-transfer {group, player}         owner only
     //   group-leave {group}
-    //   group-chat {group, text, color?}       a member; sent on to the other members as
+    //   group-chat {group, text, color?, echo?} a member; sent on to the other members (and with
+    //                                          echo, back to the sender too) as
     //                                          group-chat {group, from, name, text, seq, at, kind, color}
     //                                          -- kind set for the relay's own lines, sent to every
     //                                          member: invited, joined, left, kicked
@@ -651,10 +652,12 @@ public final class Messages {
         public String name;
         public String label;
         public String server;
-        /** The owner's name. */
+        /** The owner's name, and UUID. */
         public String from;
+        public String fromId;
 
-        public GroupInvite(String group, String name, String label, String server, String from) {
+        public GroupInvite(String group, String name, String label, String server, String from, String fromId) {
+            this.fromId = fromId;
             this.group = group;
             this.name = name;
             this.label = label;

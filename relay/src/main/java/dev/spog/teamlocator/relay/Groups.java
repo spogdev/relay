@@ -276,7 +276,7 @@ final class Groups {
             return;
         }
         Session ws = out.session(who);
-        String color = ws != null ? ws.pingColor : null;
+        String color = ws != null && ws.pingColor != null ? ws.pingColor : colors.get(who);
         ChatLog.Line line = chats.add(g.id, g.name, who, name, "", kind, color);
         Messages.GroupChat message = new Messages.GroupChat(idString(g.id), who.toString(), name, "",
                 line.seq(), line.at(), kind, color);
@@ -292,19 +292,33 @@ final class Groups {
      * A chat message to the group: kept in its history, and sent to every other member connected
      * to the relay, wherever they are playing. The text comes here already sanitised.
      */
-    synchronized void chat(Session s, String groupId, String text, String color) {
+    synchronized void chat(Session s, String groupId, String text, String color, boolean echo) {
         Group g = byId.get(parseId(groupId));
         if (g == null || text.isEmpty() || !g.members.containsKey(s.uuid())) {
             return;
         }
+        colors.put(s.uuid(), color);
         ChatLog.Line line = chats.add(g.id, g.name, s.uuid(), g.members.get(s.uuid()), text, null, color);
         Messages.GroupChat message = new Messages.GroupChat(idString(g.id), s.uuid().toString(),
                 line.name(), text, line.seq(), line.at(), null, color);
         for (UUID m : g.members.keySet()) {
-            Session ms = m.equals(s.uuid()) ? null : out.session(m);
+            // The sender too when it asks, so its copy has the colour and place the others got.
+            Session ms = m.equals(s.uuid()) && !echo ? null : out.session(m);
             if (ms != null) {
                 out.send(ms, message);
             }
+        }
+    }
+
+    /**
+     * Each player's ping colour as last heard, for the lines written about them: a player at the
+     * menu sends no positions, so their session has none.
+     */
+    private final Map<UUID, String> colors = new HashMap<>();
+
+    synchronized void colorOf(UUID player, String color) {
+        if (color != null) {
+            colors.put(player, color);
         }
     }
 
@@ -444,7 +458,7 @@ final class Groups {
             Group g = byId.get(id);
             if (g != null) {
                 list.add(new Messages.GroupInvite(idString(id), g.name, g.label, g.server,
-                        g.members.get(g.owner)));
+                        g.members.get(g.owner), g.owner.toString()));
             }
         }
         out.send(s, new Messages.GroupInvites(list));

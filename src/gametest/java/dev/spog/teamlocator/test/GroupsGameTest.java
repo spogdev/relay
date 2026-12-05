@@ -35,6 +35,9 @@ public class GroupsGameTest implements FabricClientGameTest {
     private static final int FACE_Y = 119;
     private static final int TITLE_X = 427;
     private static final int TITLE_Y = 83;
+    /** The speaker button in the chat's header, left of the cog. */
+    private static final int MUTE_X = 611;
+    private static final int MUTE_Y = 82;
     private static final UUID STEVE = UUID.fromString("8667ba71-b85a-4004-af54-457a9734eed7");
 
     @Override
@@ -73,7 +76,7 @@ public class GroupsGameTest implements FabricClientGameTest {
                     Groups.putForTest(group("c3", "Farmers", "5.6.7.8:25565", "Example SMP", ALEX, true,
                             member(self, client.getUser().getName()), member(ALEX, "Alex")), Set.of());
                     Groups.inviteForTest(new Groups.Invite("d4", "Builders", "Example SMP",
-                            "5.6.7.8:25565", "Dinnerbone"));
+                            "5.6.7.8:25565", "Dinnerbone", DINNERBONE.toString()));
 
                     check(Groups.here().size() == 2, "only this server's groups count here");
                     check(Groups.online("b2").contains(self),
@@ -157,6 +160,18 @@ public class GroupsGameTest implements FabricClientGameTest {
                 context.runOnClient(client -> menu.typeChatForTest("on my way"));
                 context.waitTicks(2);
                 context.takeScreenshot("relay-groups-chat");
+
+                // The speaker beside the cog mutes the group, and a second click unmutes it.
+                context.getInput().setCursorPos(MUTE_X, MUTE_Y);
+                context.getInput().pressMouse(com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT);
+                context.waitTicks(2);
+                context.runOnClient(client -> check(TeamLocatorClient.CONFIG.prefs("a1").muted,
+                        "the speaker button mutes the group"));
+                context.takeScreenshot("relay-groups-chat-muted");
+                context.getInput().pressMouse(com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT);
+                context.waitTicks(2);
+                context.runOnClient(client -> check(!TeamLocatorClient.CONFIG.prefs("a1").muted,
+                        "a second click unmutes it"));
 
                 // A double click on the chat's title starts renaming the group, for its owner.
                 context.getInput().setCursorPos(TITLE_X, TITLE_Y);

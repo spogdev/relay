@@ -336,6 +336,10 @@ public final class RelayServer extends WebSocketServer {
                         known.put(e.getKey(), e.getValue().getAsInt());
                     }
                 }
+                if (obj.has("color")) {
+                    groups.colorOf(session.uuid(), RelayRouter.resolvePingColor(session.uuid(), str(obj, "color"),
+                            dashboard.pingColor(session.uuid())));
+                }
                 groups.sync(session, known);
             }
             case "group-create" -> groups.create(session,
@@ -353,7 +357,8 @@ public final class RelayServer extends WebSocketServer {
             case "group-transfer" -> groups.transfer(session, group, UUID.fromString(str(obj, "player")));
             case "group-leave" -> groups.leave(session, group);
             case "group-chat" -> groups.chat(session, group, sanitize(str(obj, "text"), MAX_CHAT_LENGTH),
-                    RelayRouter.resolvePingColor(session.uuid(), str(obj, "color"), dashboard.pingColor(session.uuid())));
+                    RelayRouter.resolvePingColor(session.uuid(), str(obj, "color"), dashboard.pingColor(session.uuid())),
+                    obj.has("echo") && obj.get("echo").getAsBoolean());
             case "group-history" -> groups.history(session, group,
                     obj.has("before") && obj.get("before").isJsonPrimitive() ? obj.get("before").getAsLong() : null);
             default -> LOG.debug("unknown group message {}", type);

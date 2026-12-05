@@ -48,7 +48,15 @@ public final class Groups {
             .resolve(TeamLocatorConstants.MOD_ID + "-groups.json");
 
     /** One open invite: the group's id, name, server and owner. */
-    public record Invite(String group, String name, String label, String server, String from) {
+    public record Invite(String group, String name, String label, String server, String from, String fromId) {
+        /** The owner's UUID, or null from a relay too old to send it. */
+        public UUID fromUuid() {
+            try {
+                return fromId != null ? UUID.fromString(fromId) : null;
+            } catch (IllegalArgumentException e) {
+                return null;
+            }
+        }
     }
 
     /**
@@ -295,10 +303,9 @@ public final class Groups {
         }
         UUID self = self();
         String color = self != null ? PingPalette.forPlayer(self, TeamLocatorClient.CONFIG.pingColorIndex) : null;
-        send("group-chat", "group", g.id, "text", text, "color", color);
-        var user = Minecraft.getInstance().getUser();
-        addChat(g, new ChatLine(-1, self, user != null ? user.getName() : "", text, System.currentTimeMillis(),
-                null, color));
+        // Echoed back rather than added here, so it shows with the colour and place in the
+        // history the relay gave it -- an admin's colour, say -- and reads the same on reopening.
+        send("group-chat", "group", g.id, "text", text, "color", color, "echo", true);
         TeamConfig config = TeamLocatorClient.CONFIG;
         config.lastGroupSent = g.id;
         config.save();
@@ -417,6 +424,11 @@ public final class Groups {
         groups.forEach((id, g) -> known.addProperty(id, g.rev));
         JsonObject o = new JsonObject();
         o.addProperty("type", "group-sync");
+        UUID self = self();
+        if (self != null) {
+            // So lines about us are in our colour even when we are at the menu, sending no positions.
+            o.addProperty("color", PingPalette.forPlayer(self, TeamLocatorClient.CONFIG.pingColorIndex));
+        }
         o.add("known", known);
         TeamLocatorClient.RELAY.sendRaw(o);
     }
@@ -497,6 +509,9 @@ public final class Groups {
                         return;
                     }
                     addChat(g, line);
+                    if (line.from() != null && line.from().equals(self())) {
+                        return; // our own, echoed back
+                    }
                     TeamLocatorClient.CONFIG.lastGroupReceived = id;
                     TeamLocatorClient.CONFIG.save();
                 });

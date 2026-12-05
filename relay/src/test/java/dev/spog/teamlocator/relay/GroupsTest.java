@@ -367,10 +367,16 @@ class GroupsTest {
         assertNotNull(alice.await("group-chat", o -> o.has("kind") && "invited".equals(o.get("kind").getAsString())),
                 "and who was invited");
 
+        alice.send("group-chat", "group", id, "text", "echo me", "echo", true);
+        JsonObject echoed = alice.await("group-chat", o -> !o.has("kind"));
+        assertNotNull(echoed, "a sender that asks gets its own line back");
+        assertEquals(4, echoed.get("seq").getAsLong());
+        assertTrue(echoed.get("color").getAsString().startsWith("#"), "with its ping colour");
+
         bob.send("group-history", "group", id);
         JsonObject history = bob.await("group-history", o -> true);
         assertNotNull(history, "a member gets the history");
-        assertEquals(3, history.getAsJsonArray("lines").size());
+        assertEquals(4, history.getAsJsonArray("lines").size());
         assertEquals("hello team", history.getAsJsonArray("lines").get(2).getAsJsonObject().get("text").getAsString());
         assertEquals("invited", history.getAsJsonArray("lines").get(0).getAsJsonObject().get("kind").getAsString());
         carol.send("group-history", "group", id);

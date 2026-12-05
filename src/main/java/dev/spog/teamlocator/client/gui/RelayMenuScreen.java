@@ -99,6 +99,8 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
      */
     private static final int CARD_FILL = 0xFF13181F;
     private static final int ONLINE_DOT = 0xFF55E05A;
+    /** Nobody online, or this member offline: a true red, not the pale red of danger text. */
+    private static final int OFFLINE_DOT = 0xFFFF3B3B;
     /** The cross on a decline button: as strong a red as the online dot is a green. */
     private static final int MARK_RED = 0xFFE5484D;
     private static final Identifier COG =
@@ -630,7 +632,7 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
         int px = onlineLeft + 7;
         int dotY = nameTop + (SporeTheme.CONTROL_H - dot) / 2 - 1;
         SporeDraw.roundedFill(gfx, px, dotY, px + dot, dotY + dot, 3,
-                onlineCount > 0 ? ONLINE_DOT : SporeTheme.DANGER_TEXT);
+                onlineCount > 0 ? ONLINE_DOT : OFFLINE_DOT);
         px += dot + 4;
         gfx.text(font, Component.literal(on), px, nameTop + 6, SporeTheme.LABEL_COLOR, false);
         px += font.width(on) + 8;
@@ -662,7 +664,7 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
             int dotX = x + FACE - 4;
             int dotTop = faceTop + FACE - 4;
             gfx.fill(dotX - 1, dotTop - 1, dotX + 5, dotTop + 5, CARD_FILL);
-            gfx.fill(dotX, dotTop, dotX + 4, dotTop + 4, isOn ? ONLINE_DOT : MARK_RED);
+            gfx.fill(dotX, dotTop, dotX + 4, dotTop + 4, isOn ? ONLINE_DOT : OFFLINE_DOT);
             if (inView && mx >= x && mx < x + FACE && my >= faceTop && my < faceTop + FACE) {
                 faceTip = new FaceTip(config.displayName(m.id, m.name), x + FACE / 2, faceTop);
             }

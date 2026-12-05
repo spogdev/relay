@@ -83,7 +83,7 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
     /** The padding inside the chat window, and the face or icon each message starts with. */
     private static final int CHAT_PAD = 6;
     private static final int CHAT_HEAD = 8;
-    private static final int ICON = 16;
+    private static final int ICON = 9;
     private static final Identifier ICON_JOINED =
             Identifier.fromNamespaceAndPath(TeamLocatorConstants.MOD_ID, "textures/member_joined.png");
     private static final Identifier ICON_INVITED =
@@ -651,8 +651,7 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
             for (int i = 0; i < split.size(); i++) {
                 lines.add(split.get(i));
                 heads.add(i == 0 ? line : null);
-                // A line about the group stands as tall as its icon, drawn at its own size.
-                heights.add(i == 0 && !line.message() ? ICON + 2 : lineH);
+                heights.add(lineH);
             }
         }
         int innerTop = top + CHAT_PAD;
@@ -692,7 +691,7 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
                         drawHead(gfx, head, left + CHAT_PAD, y, textY);
                     }
                     int x = banner && i == 0 ? left + CHAT_PAD
-                            : head != null && !head.message() ? left + CHAT_PAD + ICON + 3 : textLeft;
+                            : head != null && !head.message() ? left + CHAT_PAD + ICON + 2 + CHAT_HEAD + 3 : textLeft;
                     gfx.text(font, lines.get(i), x, textY, SporeTheme.LABEL_COLOR, false);
                 }
                 y += h;
@@ -703,24 +702,28 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
     }
 
     /**
-     * A message's sender's face, or for a line about the group, its icon: joined, invited, or left
-     * and kicked alike. Faces at the size of a line; icons at their own 16 pixels, as their badges
-     * are a pixel thick and vanish at any smaller size.
+     * What a line starts with: a message, its sender's face; a line about the group, its icon --
+     * joined, invited, or left and kicked alike -- and then the face of the player it is about.
+     * Both centred on the line of text.
      */
     private static void drawHead(GuiGraphicsExtractor gfx, Groups.ChatLine line, int x, int rowTop, int textY) {
-        if (line.message()) {
-            Minecraft mc = Minecraft.getInstance();
-            net.minecraft.client.gui.components.PlayerFaceExtractor.extractRenderState(gfx,
-                    line.from() != null ? dev.spog.teamlocator.client.Skins.of(mc, line.from())
-                            : net.minecraft.client.resources.DefaultPlayerSkin.getDefaultSkin(), x, textY, CHAT_HEAD);
-            return;
+        if (!line.message()) {
+            drawIcon(gfx, line.kind(), x, textY - 1);
+            x += ICON + 2;
         }
-        Identifier icon = switch (line.kind()) {
+        Minecraft mc = Minecraft.getInstance();
+        net.minecraft.client.gui.components.PlayerFaceExtractor.extractRenderState(gfx,
+                line.from() != null ? dev.spog.teamlocator.client.Skins.of(mc, line.from())
+                        : net.minecraft.client.resources.DefaultPlayerSkin.getDefaultSkin(), x, textY, CHAT_HEAD);
+    }
+
+    private static void drawIcon(GuiGraphicsExtractor gfx, String kind, int x, int y) {
+        Identifier icon = switch (kind) {
             case "joined" -> ICON_JOINED;
             case "invited" -> ICON_INVITED;
             default -> ICON_LEFT;
         };
-        gfx.blit(RenderPipelines.GUI_TEXTURED, icon, x, rowTop + 1, 0, 0, ICON, ICON, ICON, ICON);
+        gfx.blit(RenderPipelines.GUI_TEXTURED, icon, x, y, 0, 0, ICON, ICON, ICON, ICON);
     }
 
     private void sendChat(Group g) {

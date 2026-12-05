@@ -44,6 +44,27 @@ public final class RelayServer extends WebSocketServer {
     private final SessionRegistry registry = new SessionRegistry();
     private final RelayRouter router = new RelayRouter(registry);
     private final Verifier verifier;
+    /** Sends group frames to a player's live session, if it is new enough to understand them. */
+    private final Groups.Out groupsOut = new Groups.Out() {
+        @Override
+        public Session session(UUID player) {
+            Session s = registry.byUuid(player);
+            return s != null && s.protocolVersion() >= Messages.GROUPS_VERSION ? s : null;
+        }
+
+        @Override
+        public void send(Session session, Object message) {
+            registry.send(session, message);
+        }
+    };
+
+    /** Player groups; in memory only until {@link #storeGroupsIn} names a file. */
+    private volatile Groups groups = new Groups(null, groupsOut, new ChatLog(null, null, CHAT_KEPT));
+    /** Where chat older than the newest {@link #CHAT_KEPT} lines of a group goes, or null. */
+    private volatile ChatLog.Archive chatArchive;
+    /** How many lines of each group's chat stay on this machine. */
+    static final int CHAT_KEPT = 500;
+
     /** Who may connect and which ping colours an admin forced; open until a dashboard is linked. */
     private volatile Dashboard dashboard = Dashboard.OPEN;
 
@@ -66,6 +87,17 @@ public final class RelayServer extends WebSocketServer {
         super(address);
         this.verifier = verifier;
         setReuseAddr(true);
+    }
+
+    /** Keep groups in {@code file}, loading any already there. Call before {@link #start}. */
+    void storeGroupsIn(java.nio.file.Path file) {
+        groups = new Groups(file, groupsOut,
+                new ChatLog(file.resolveSibling("chats"), chatArchive, CHAT_KEPT));
+    }
+
+    /** Archive old group chat here from now on. Call before {@link #storeGroupsIn}. */
+    void archiveChatTo(ChatLog.Archive archive) {
+        this.chatArchive = archive;
     }
 
     /**
@@ -119,6 +151,9 @@ public final class RelayServer extends WebSocketServer {
             }
         }
         registry.close(conn);
+        if (s != null && s.authenticated()) {
+            groups.presenceChanged(s.uuid());
+        }
     }
 
     @Override
@@ -169,7 +204,14 @@ public final class RelayServer extends WebSocketServer {
                         UUID.fromString(obj.get("player").getAsString()));
                 case "chat" -> handleChat(session, obj);
                 case "share-waypoint" -> handleShareWaypoint(session, obj);
-                default -> LOG.debug("unknown message type {}", type);
+                default -> {
+                    if (type.startsWith("group-")
+                            && session.protocolVersion() >= Messages.GROUPS_VERSION) {
+                        handleGroup(session, type, obj);
+                    } else {
+                        LOG.debug("unknown message type {}", type);
+                    }
+                }
             }
         } catch (JsonParseException | IllegalStateException | IllegalArgumentException
                  | NullPointerException
@@ -241,6 +283,9 @@ public final class RelayServer extends WebSocketServer {
                 registry.send(session, new Messages.AuthOk(verified.toString()));
                 // Populate the newcomer's HUD immediately with anyone already sharing with them.
                 router.sendInitialSnapshot(session);
+                // Their groups' other members see them come online. Their own copy of their
+                // groups waits for the group-sync naming what they have cached.
+                groups.presenceChanged(verified);
                 LOG.info("{} ({}) authenticated in scope '{}' (protocol v{})",
                         verified, profileName, session.scope(), session.protocolVersion());
             } catch (Verifier.Unavailable e) {
@@ -276,8 +321,56 @@ public final class RelayServer extends WebSocketServer {
         }
         registry.rescope(session, scope);
         router.sendInitialSnapshot(session);
+        groups.presenceChanged(session.uuid());
         LOG.info("{} ({}) re-scoped to '{}' without re-auth",
                 session.uuid(), session.profileName(), session.scope());
+    }
+
+    /** A {@code group-*} request from a v5+ client; see {@link Groups}. */
+    private void handleGroup(Session session, String type, JsonObject obj) {
+        String group = obj.has("group") ? obj.get("group").getAsString() : null;
+        switch (type) {
+            case "group-sync" -> {
+                Map<String, Integer> known = new java.util.HashMap<>();
+                if (obj.has("known") && obj.get("known").isJsonObject()) {
+                    for (var e : obj.getAsJsonObject("known").entrySet()) {
+                        if (known.size() >= Groups.MAX_GROUPS_PER_PLAYER * 4) {
+                            break;
+                        }
+                        known.put(e.getKey(), e.getValue().getAsInt());
+                    }
+                }
+                if (obj.has("color")) {
+                    groups.colorOf(session.uuid(), RelayRouter.resolvePingColor(session.uuid(), str(obj, "color"),
+                            dashboard.pingColor(session.uuid())));
+                }
+                groups.sync(session, known);
+            }
+            case "group-create" -> groups.create(session,
+                    sanitize(str(obj, "name"), Groups.MAX_NAME), sanitize(str(obj, "label"), Groups.MAX_LABEL));
+            case "group-rename" -> groups.rename(session, group, sanitize(str(obj, "name"), Groups.MAX_NAME));
+            case "group-settings" -> groups.settings(session, group,
+                    obj.has("sharing") ? obj.get("sharing").getAsBoolean() : null,
+                    obj.has("invites") ? obj.get("invites").getAsBoolean() : null);
+            case "group-invite" -> groups.invite(session, group, UUID.fromString(str(obj, "player")),
+                    sanitize(str(obj, "name"), 16));
+            case "group-uninvite" -> groups.uninvite(session, group, UUID.fromString(str(obj, "player")));
+            case "group-answer" -> groups.answer(session, group,
+                    obj.has("accept") && obj.get("accept").getAsBoolean());
+            case "group-kick" -> groups.kick(session, group, UUID.fromString(str(obj, "player")));
+            case "group-transfer" -> groups.transfer(session, group, UUID.fromString(str(obj, "player")));
+            case "group-leave" -> groups.leave(session, group);
+            case "group-chat" -> groups.chat(session, group, sanitize(str(obj, "text"), MAX_CHAT_LENGTH),
+                    RelayRouter.resolvePingColor(session.uuid(), str(obj, "color"), dashboard.pingColor(session.uuid())),
+                    obj.has("echo") && obj.get("echo").getAsBoolean());
+            case "group-history" -> groups.history(session, group,
+                    obj.has("before") && obj.get("before").isJsonPrimitive() ? obj.get("before").getAsLong() : null);
+            default -> LOG.debug("unknown group message {}", type);
+        }
+    }
+
+    private static String str(JsonObject obj, String field) {
+        return obj.has(field) && !obj.get(field).isJsonNull() ? obj.get(field).getAsString() : "";
     }
 
     private void fail(Session session, String reason) {
@@ -515,6 +608,7 @@ public final class RelayServer extends WebSocketServer {
     public void stop(int timeout) throws InterruptedException {
         authPool.shutdownNow();
         router.shutdown();
+        groups.flush();
         super.stop(timeout);
     }
 }

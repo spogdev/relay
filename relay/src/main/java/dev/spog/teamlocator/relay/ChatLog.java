@@ -68,6 +68,12 @@ final class ChatLog {
 
         /** The text of a message posted earlier. */
         String read(String thread, String message) throws IOException;
+
+        /** Every thread this archive has made, open or archived, that is still there. */
+        List<String> ownThreads() throws IOException;
+
+        /** Deletes a thread and everything in it; one already gone is not an error. */
+        void deleteThread(String thread) throws IOException;
     }
 
     /** The archive no longer has the thread: a new one is made for what comes next. */
@@ -190,6 +196,11 @@ final class ChatLog {
     private final ExecutorService readers;
     private final Object flushLock = new Object();
     private boolean saveQueued;
+    /**
+     * A saved history could not be read at startup. Its thread is then unknown, so the daily sweep
+     * would take it for a deleted group's and delete it; it is skipped instead.
+     */
+    private boolean loadFailed;
     private boolean flushQueued;
 
     /**
@@ -217,6 +228,8 @@ final class ChatLog {
         // Groups gone quiet, every minute; and straight away, for any that went quiet while the
         // relay was down.
         worker.scheduleWithFixedDelay(() -> flush(false), 0, 1, TimeUnit.MINUTES);
+        // Deleted groups' threads, once a day; the first a few minutes after starting.
+        worker.scheduleWithFixedDelay(this::sweepQuietly, 5, TimeUnit.DAYS.toMinutes(1), TimeUnit.MINUTES);
     }
 
     /** Adds a line to the group's history and returns it, numbered and stamped. */
@@ -257,7 +270,10 @@ final class ChatLog {
         }
     }
 
-    /** Forgets a group that no longer exists. Its archive is left where it is. */
+    /**
+     * Forgets a group that no longer exists. Its thread in the archive is left for the next
+     * {@link #sweep}, which deletes it.
+     */
     synchronized void forget(long group) {
         logs.remove(group);
         dirty.remove(group);
@@ -577,10 +593,12 @@ final class ChatLog {
                         logs.put(group, log);
                     }
                 } catch (RuntimeException | IOException e) {
+                    loadFailed = true;
                     LOG.error("could not read chat history {}", f, e);
                 }
             }
         } catch (IOException e) {
+            loadFailed = true;
             LOG.error("could not list {}", dir, e);
         }
         // Lines that arrived after the last save, on top of it.
@@ -611,6 +629,51 @@ final class ChatLog {
     }
 
     /** Saves what is waiting and stops; for shutdown and tests. */
+    /**
+     * Deletes every thread of the archive's own that no group here still has, which is what is left
+     * of a group once its last member has gone. Holds the flush lock, so no thread is made while
+     * the list is taken. Returns how many were deleted.
+     */
+    int sweep() throws IOException {
+        if (archive == null) {
+            return 0;
+        }
+        synchronized (flushLock) {
+            Set<String> live = new HashSet<>();
+            synchronized (this) {
+                if (loadFailed) {
+                    LOG.warn("not sweeping the chat archive: a saved history could not be read");
+                    return 0;
+                }
+                for (GroupLog log : logs.values()) {
+                    if (log.thread != null) {
+                        live.add(log.thread);
+                    }
+                }
+            }
+            int deleted = 0;
+            for (String thread : archive.ownThreads()) {
+                if (!live.contains(thread)) {
+                    archive.deleteThread(thread);
+                    deleted++;
+                }
+            }
+            if (deleted > 0) {
+                LOG.info("deleted {} archive thread(s) of groups that no longer exist", deleted);
+            }
+            return deleted;
+        }
+    }
+
+    /** {@link #sweep}, for the worker: a failure is logged, and the next day tries again. */
+    private void sweepQuietly() {
+        try {
+            sweep();
+        } catch (IOException | RuntimeException e) {
+            LOG.warn("could not sweep the chat archive", e);
+        }
+    }
+
     void close() {
         save();
         worker.shutdownNow();

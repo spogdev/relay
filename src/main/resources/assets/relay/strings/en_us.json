@@ -163,7 +163,7 @@
   "relay.groups.section": "Groups",
   "relay.groups.section.here": "Groups on this server",
   "relay.groups.no_server": "Groups belong to a multiplayer server. Join one to see or start its groups.",
-  "relay.groups.none_here": "You're not in a group on this server yet. Start one below, or accept an invite.",
+  "relay.groups.none_here": "You aren't in any groups for this server",
   "relay.groups.none_anywhere": "You're not in any groups yet. Start one from the Relay menu in game.",
   "relay.groups.new.hint": "Group name",
   "relay.groups.create": "Create",

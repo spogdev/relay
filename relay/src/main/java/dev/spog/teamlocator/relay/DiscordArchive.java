@@ -11,6 +11,10 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
 import java.time.Duration;
 import java.util.Optional;
 
@@ -80,6 +84,57 @@ final class DiscordArchive implements ChatLog.Archive {
     @Override
     public String read(String thread, String message) throws IOException {
         return call("GET", "channels/" + thread + "/messages/" + message, null).get("content").getAsString();
+    }
+
+    @Override
+    public List<String> ownThreads() throws IOException {
+        // The guild's open threads are listed by the guild, the archived ones by the channel.
+        // Only the bot's own count: anyone else's thread in the channel is not the archive's.
+        String me = call("GET", "users/@me", null).get("id").getAsString();
+        String guild = call("GET", "channels/" + channel, null).get("guild_id").getAsString();
+        List<String> out = new ArrayList<>();
+        collect(call("GET", "guilds/" + guild + "/threads/active", null), me, out);
+        String before = null;
+        while (true) {
+            JsonObject page = call("GET", "channels/" + channel + "/threads/archived/public?limit=100"
+                    + (before == null ? "" : "&before=" + URLEncoder.encode(before, StandardCharsets.UTF_8)), null);
+            JsonArray threads = page.getAsJsonArray("threads");
+            collect(page, me, out);
+            if (threads == null || threads.isEmpty() || !page.has("has_more") || !page.get("has_more").getAsBoolean()) {
+                return out;
+            }
+            before = threads.get(threads.size() - 1).getAsJsonObject().getAsJsonObject("thread_metadata")
+                    .get("archive_timestamp").getAsString();
+        }
+    }
+
+    /** The ids of the threads in {@code page} that are this channel's and the bot's. */
+    private void collect(JsonObject page, String me, List<String> out) {
+        JsonArray threads = page.getAsJsonArray("threads");
+        if (threads == null) {
+            return;
+        }
+        for (var element : threads) {
+            JsonObject t = element.getAsJsonObject();
+            if (channel.equals(string(t, "parent_id")) && me.equals(string(t, "owner_id"))) {
+                out.add(t.get("id").getAsString());
+            }
+        }
+    }
+
+    private static String string(JsonObject o, String key) {
+        return o.has(key) && !o.get(key).isJsonNull() ? o.get(key).getAsString() : null;
+    }
+
+    @Override
+    public void deleteThread(String thread) throws IOException {
+        try {
+            call("DELETE", "channels/" + thread, null);
+        } catch (DiscordError e) {
+            if (e.code != UNKNOWN_CHANNEL && e.status != 404) {
+                throw e;
+            }
+        }
     }
 
     /** A refusal from Discord: the HTTP status and Discord's own error code. */

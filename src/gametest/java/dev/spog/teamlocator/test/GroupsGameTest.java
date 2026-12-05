@@ -52,6 +52,12 @@ public class GroupsGameTest implements FabricClientGameTest {
         try (TestDedicatedServerContext server = context.worldBuilder().createServer()) {
             try (TestDedicatedServerConnection connection = server.connect()) {
                 context.waitTicks(5);
+                // In no group here: the box still fills the page, and says so in its middle.
+                context.runOnClient(client -> Groups.clearForTest());
+                RelayMenuScreen none = context.computeOnClient(client -> RelayMenuScreen.inGame());
+                context.setScreen(() -> none);
+                context.waitTicks(3);
+                context.takeScreenshot("relay-groups-none");
                 context.runOnClient(client -> {
                     String scope = TeamConfig.currentRelayScope();
                     UUID self = client.getUser().getProfileId();

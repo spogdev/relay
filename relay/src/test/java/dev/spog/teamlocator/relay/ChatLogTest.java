@@ -28,9 +28,23 @@ class ChatLogTest {
         int threads;
         int reads;
 
+        final java.util.Set<String> live = new java.util.LinkedHashSet<>();
+
         @Override
         public String createThread(String name) {
-            return "t" + ++threads;
+            String id = "t" + ++threads;
+            live.add(id);
+            return id;
+        }
+
+        @Override
+        public List<String> ownThreads() {
+            return List.copyOf(live);
+        }
+
+        @Override
+        public void deleteThread(String thread) {
+            live.remove(thread);
         }
 
         @Override
@@ -162,6 +176,22 @@ class ChatLogTest {
         }
         assertEquals(14, lines, "every line archived exactly once");
         assertEquals(14, log.page(1, null).lines().size());
+    }
+
+    @Test
+    void theSweepDeletesOnlyTheThreadsOfGroupsThatAreGone() throws IOException {
+        FakeArchive archive = new FakeArchive();
+        ChatLog log = new ChatLog(null, archive, 10);
+        log.quietMillis = 0;
+        log.add(1, "Base", ALICE, "alice", "staying");
+        log.add(2, "Raid", ALICE, "alice", "going");
+        log.flush(false);
+        assertEquals(2, archive.live.size(), "a thread for each group");
+        log.forget(2);
+        assertEquals(1, log.sweep(), "the gone group's thread is deleted");
+        assertEquals(List.of("t1"), List.copyOf(archive.live), "the other group's stays");
+        assertEquals(0, log.sweep(), "and nothing more the next day");
+        assertEquals(1, log.page(1, null).lines().size());
     }
 
     @Test

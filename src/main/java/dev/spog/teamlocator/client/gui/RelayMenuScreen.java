@@ -79,7 +79,7 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
     private static final int FACE = 14;
     private static final int FACE_GAP = 3;
     /** Laid over an offline member's face, so who is on stands out. */
-    private static final int OFFLINE_SHADE = 0xAA13181F;
+    private static final int OFFLINE_SHADE = 0xB0353B44;
     /** The padding inside the chat window, and the face or icon each message starts with. */
     private static final int CHAT_PAD = 6;
     private static final int CHAT_HEAD = 8;
@@ -369,13 +369,16 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
     // ------------------------------------------------------------ the cards
 
     private void drawGroups(Body body) {
+        // How far the page is scrolled: the body starts CARD_PADDING below the view's top when
+        // it is not, and this is the first thing on the page.
+        int scroll = body.viewTop() + SporeTheme.CARD_PADDING - body.y();
         drawStatus(body);
 
         if (everyServer) {
             Map<String, List<Group>> byServer = Groups.byServer();
             if (byServer.isEmpty()) {
                 body.section(RelayLang.text("relay.groups.section"));
-                body.label(RelayLang.text("relay.groups.none_anywhere"));
+                drawCards(body, List.of(), scroll, RelayLang.text("relay.groups.none_anywhere"));
                 return;
             }
             byServer.forEach((server, groups) -> {
@@ -384,7 +387,7 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
                 String address = first.serverHeading();
                 String title = first.label != null && !first.label.isBlank() ? first.label : address;
                 body.section(Component.literal(title), title.equals(address) ? null : Component.literal(address));
-                drawCards(body, groups);
+                drawCards(body, groups, -1, null);
             });
             return;
         }
@@ -396,11 +399,7 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
             return;
         }
         drawCreateButton(body);
-        List<Group> here = Groups.here();
-        if (here.isEmpty()) {
-            body.label(RelayLang.text("relay.groups.none_here"));
-        }
-        drawCards(body, here);
+        drawCards(body, Groups.here(), scroll, RelayLang.text("relay.groups.none_here"));
     }
 
     /** Create, at the right end of the heading just drawn, centred on its text. */
@@ -504,15 +503,35 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
      */
     private static void drawIconButton(Body body, int x, int top, Identifier icon, int size,
                                        TrustListPanel.Tone tone, Runnable run) {
-        TrustListPanel.drawButton(body, x, top, SQUARE, Component.empty(), tone, run);
-        boolean hovered = SporeDraw.inside(body.mouseX(), body.mouseY(), x, top, SQUARE, SQUARE);
+        drawIconButton(body, x, top, icon, size, null, tone, run);
+    }
+
+    /** How wide {@link #drawIconButton} makes a button with {@code label} after its icon. */
+    private static int iconButtonWidth(Body body, int size, Component label) {
+        return label == null ? SQUARE : 6 + size + 4 + body.font().width(label) + 7;
+    }
+
+    /**
+     * A button in {@code tone} with a white icon of {@code size}, tinted the tone's text colour,
+     * or for a plain button the labels' colour, brighter under the pointer. Square with the icon
+     * in its middle, or with {@code label} after the icon and as wide as the two need.
+     */
+    private static void drawIconButton(Body body, int x, int top, Identifier icon, int size, Component label,
+                                       TrustListPanel.Tone tone, Runnable run) {
+        int width = iconButtonWidth(body, size, label);
+        TrustListPanel.drawButton(body, x, top, width, Component.empty(), tone, run);
+        boolean hovered = SporeDraw.inside(body.mouseX(), body.mouseY(), x, top, width, SQUARE);
         int tint = switch (tone) {
             case GO -> ONLINE_DOT;
             case DANGER -> MARK_RED;
             case PLAIN -> hovered ? SporeTheme.TITLE_COLOR : SporeTheme.LABEL_COLOR;
         };
-        body.graphics().blit(RenderPipelines.GUI_TEXTURED, icon, x + (SQUARE - size) / 2, top + (SQUARE - size) / 2,
+        int iconX = label == null ? x + (SQUARE - size) / 2 : x + 6;
+        body.graphics().blit(RenderPipelines.GUI_TEXTURED, icon, iconX, top + (SQUARE - size) / 2,
                 0, 0, size, size, size, size, tint);
+        if (label != null) {
+            body.graphics().text(body.font(), label, iconX + size + 4, top + (SQUARE - 8) / 2, tint, false);
+        }
     }
 
     private void createGroup(String name) {
@@ -530,25 +549,43 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
      * The groups under a heading, a row each, in a dark box. The box's top is as far below the
      * heading's text as that text is below the top of the panel, so the two spacings match.
      */
-    private void drawCards(Body body, List<Group> groups) {
-        if (groups.isEmpty()) {
-            return;
-        }
+    private void drawCards(Body body, List<Group> groups, int scroll, Component empty) {
         // section() leaves the row a line and 10px below the heading's top; the box goes a line
         // and CARD_PADDING below it, CARD_PADDING being where the body's first text sits.
         int boxTop = body.y() - 10 + SporeTheme.CARD_PADDING;
         int boxLeft = body.x();
         int boxRight = body.right() - SporeTheme.CARD_PADDING;
-        int inner = groups.size() * ROW_H + (groups.size() - 1) * ROW_GAP;
+        int inner = Math.max(0, groups.size() * ROW_H + (groups.size() - 1) * ROW_GAP);
         int boxBottom = boxTop + 2 * CARDS_BOX_PAD + inner;
-        SporeDraw.roundedPanel(body.graphics(), boxLeft, boxTop, boxRight, boxBottom, SporeTheme.PANEL_RADIUS,
+        // With a scroll given, the box reaches down to the foot of the view, as the invites'
+        // does, until there are more cards than fit; then it ends after them and the page
+        // scrolls. The view's foot is taken unscrolled, so scrolling cannot change which.
+        int fillBottom = scroll >= 0 ? body.viewBottom() - 6 - scroll : Integer.MIN_VALUE;
+        boolean fills = boxBottom <= fillBottom;
+        if (fills) {
+            boxBottom = fillBottom;
+        }
+        GuiGraphicsExtractor gfx = body.graphics();
+        SporeDraw.roundedPanel(gfx, boxLeft, boxTop, boxRight, boxBottom, SporeTheme.PANEL_RADIUS,
                 CARDS_BOX_FILL, SporeTheme.CARD_BORDER);
+        if (groups.isEmpty() && empty != null) {
+            var font = body.font();
+            gfx.text(font, empty, (boxLeft + boxRight - font.width(empty)) / 2, (boxTop + boxBottom) / 2 - 4,
+                    SporeTheme.MUTED_COLOR, false);
+        }
         int top = boxTop + CARDS_BOX_PAD;
         for (Group g : groups) {
             drawRow(body, g, boxLeft + CARDS_BOX_PAD, top, boxRight - CARDS_BOX_PAD);
             top += ROW_H + ROW_GAP;
         }
-        body.advance(boxBottom + 10 - body.y());
+        if (scroll < 0) {
+            // One of several boxes: the next heading follows 10px below.
+            body.advance(boxBottom + 10 - body.y());
+        } else {
+            // The page's last box. Filling, the page ends exactly at the view's foot and does not
+            // scroll; otherwise it ends the same 6px below the box, reached by scrolling.
+            body.advance(boxBottom - body.y() - SporeTheme.CARD_PADDING + (fills ? 0 : 6));
+        }
     }
 
     /** One group's row, from {@code top}: its name, its members' faces, and who is on. Opens its chat. */
@@ -591,7 +628,7 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
         SporeDraw.roundedPanel(gfx, onlineLeft, nameTop, right - 6, nameTop + SporeTheme.CONTROL_H,
                 SporeTheme.CONTROL_RADIUS, SporeTheme.CONTROL_FILL, SporeTheme.CONTROL_BORDER);
         int px = onlineLeft + 7;
-        int dotY = nameTop + (SporeTheme.CONTROL_H - dot) / 2;
+        int dotY = nameTop + (SporeTheme.CONTROL_H - dot) / 2 - 1;
         SporeDraw.roundedFill(gfx, px, dotY, px + dot, dotY + dot, 3,
                 onlineCount > 0 ? ONLINE_DOT : SporeTheme.DANGER_TEXT);
         px += dot + 4;
@@ -616,9 +653,16 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
             Group.Member m = members.get(i);
             UUID id = safe(m);
             TrustListPanel.drawFace(gfx, id, x, textY);
-            if (!online.contains(id)) {
+            boolean isOn = online.contains(id);
+            if (!isOn) {
                 gfx.fill(x, faceTop, x + FACE, faceTop + FACE, OFFLINE_SHADE);
             }
+            // A dot in the bottom-right corner, green for on and red for off, ringed in the
+            // card's fill so it stands off the face.
+            int dotX = x + FACE - 4;
+            int dotTop = faceTop + FACE - 4;
+            gfx.fill(dotX - 1, dotTop - 1, dotX + 5, dotTop + 5, CARD_FILL);
+            gfx.fill(dotX, dotTop, dotX + 4, dotTop + 4, isOn ? ONLINE_DOT : MARK_RED);
             if (inView && mx >= x && mx < x + FACE && my >= faceTop && my < faceTop + FACE) {
                 faceTip = new FaceTip(config.displayName(m.id, m.name), x + FACE / 2, faceTop);
             }
@@ -1217,13 +1261,13 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
             }
             body.advance(SporeTheme.ROW_HEIGHT);
         }
-        // Leave, a red square in the middle at the foot.
-        body.advance(6);
+        // Leave, a red button in the middle at the foot, a little clear of the last member.
+        body.advance(12);
         int leaveTop = body.y() - 4;
-        int leaveLeft = (body.x() + body.right() - SporeTheme.CARD_PADDING - SQUARE) / 2;
-        drawIconButton(body, leaveLeft, leaveTop, LEAVE, COG_SIZE, TrustListPanel.Tone.DANGER, () -> askToLeave(g));
-        body.tooltipFor(leaveLeft, leaveTop, leaveLeft + SQUARE, leaveTop + SQUARE,
-                RelayLang.text("relay.groups.leave"));
+        Component leave = RelayLang.text("relay.groups.leave");
+        int leaveLeft = (body.x() + body.right() - SporeTheme.CARD_PADDING - iconButtonWidth(body, COG_SIZE, leave)) / 2;
+        drawIconButton(body, leaveLeft, leaveTop, LEAVE, COG_SIZE, leave, TrustListPanel.Tone.DANGER,
+                () -> askToLeave(g));
         body.advance(SQUARE + 4);
     }
 

@@ -1135,8 +1135,9 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
             body.section(RelayLang.text("relay.groups.settings"));
             body.toggle(RelayLang.text("relay.groups.settings.sharing"), g.sharing, true,
                     RelayLang.text("relay.groups.settings.sharing.desc"), on -> Groups.setSharing(g, on));
-            body.toggle(RelayLang.text("relay.groups.settings.invites"), g.invites, true,
-                    RelayLang.text("relay.groups.settings.invites.desc"), on -> Groups.setInvites(g, on));
+            // Shown inverted: on blocks members' invites, so a new group starts with it off.
+            body.toggle(RelayLang.text("relay.groups.settings.invites"), !g.invites, true,
+                    RelayLang.text("relay.groups.settings.invites.desc"), on -> Groups.setInvites(g, !on));
         }
 
         // This player's own, which no one else sees; the whole group is muted from the chat's header.

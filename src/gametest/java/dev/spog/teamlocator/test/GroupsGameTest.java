@@ -275,6 +275,16 @@ public class GroupsGameTest implements FabricClientGameTest {
                 }
             }
             check(found, "the Groups button moves to the corner the config picks");
+            moved.resize(moved.width - 40, moved.height - 20);
+            moved.resize(moved.width + 40, moved.height + 20);
+            int buttons = 0;
+            for (var child : new ArrayList<>(moved.children())) {
+                if (child instanceof ButtonWidget button && button.getMessage().getString().equals("Groups")) {
+                    buttons++;
+                    found = button.getX() == 6 && button.getY() == moved.height - 26;
+                }
+            }
+            check(buttons == 1 && found, "resizing moves the one Groups button instead of adding another");
             TeamLocatorClient.CONFIG.groupsButtonPosition = TeamConfig.ButtonCorner.TOP_RIGHT;
         });
         context.takeScreenshot("relay-groups-multiplayer-button-moved");

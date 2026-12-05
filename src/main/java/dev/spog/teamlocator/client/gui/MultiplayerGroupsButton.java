@@ -18,6 +18,8 @@ import net.minecraft.client.gui.screen.multiplayer.MultiplayerScreen;
 public final class MultiplayerGroupsButton {
     private static final int WIDTH = 80;
     private static final int HEIGHT = 20;
+    /** The button last added, so a resize moves it instead of adding another. */
+    private static ButtonWidget current;
 
     private MultiplayerGroupsButton() {
     }
@@ -34,12 +36,19 @@ public final class MultiplayerGroupsButton {
                     || config.groupsButtonPosition == TeamConfig.ButtonCorner.BOTTOM_RIGHT;
             int x = right ? width - WIDTH - 6 : 6;
             int y = bottom ? height - HEIGHT - 6 : 6;
+            // Fabric fires this on resize too, and the multiplayer screen keeps its widgets through a resize.
+            var widgets = Screens.getButtons(screen);
+            if (current != null && widgets.contains(current)) {
+                current.setPosition(x, y);
+                return;
+            }
             // Vanilla's own button, so it looks like the rest of the screen's.
-            Screens.getButtons(screen).add(ButtonWidget.builder(RelayLang.text("relay.groups.button"),
+            current = ButtonWidget.builder(RelayLang.text("relay.groups.button"),
                             button -> client.setScreen(new RelayMenuScreen(screen, TeamLocatorClient.CONFIG,
                                     true, RelayMenuScreen.Tab.GROUPS)))
                     .dimensions(x, y, WIDTH, HEIGHT)
-                    .build());
+                    .build();
+            widgets.add(current);
         });
     }
 }

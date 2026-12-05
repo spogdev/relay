@@ -160,6 +160,8 @@ public class GroupsGameTest implements FabricClientGameTest {
                 context.runOnClient(client -> menu.typeChatForTest("on my way"));
                 context.waitTicks(2);
                 context.takeScreenshot("relay-groups-chat");
+                context.runOnClient(client -> check(RelayMenuScreen.showingChat("a1")
+                        && !RelayMenuScreen.showingChat("b2"), "the open chat is the one not forwarded"));
 
                 // The speaker beside the cog mutes the group, and a second click unmutes it.
                 context.getInput().setCursorPos(MUTE_X, MUTE_Y);
@@ -222,6 +224,8 @@ public class GroupsGameTest implements FabricClientGameTest {
                 context.runOnClient(client -> settings.openSettingsForTest("a1"));
                 context.waitTicks(2);
                 context.takeScreenshot("relay-groups-settings");
+                context.runOnClient(client -> check(!RelayMenuScreen.showingChat("a1"),
+                        "the settings page is not the chat, so its lines are forwarded"));
                 context.runOnClient(client -> settings.openSettingsForTest("b2"));
                 context.waitTicks(2);
                 context.takeScreenshot("relay-groups-settings-not-owner");

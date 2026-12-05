@@ -319,7 +319,9 @@ public final class Groups {
             lines.subList(0, lines.size() - CHAT_KEPT).clear();
         }
         TeamConfig config = TeamLocatorClient.CONFIG;
-        if (config.groupChatForwarding && !muted(g, line.from())) {
+        // Not into the game's chat as well while the player is reading the group's own.
+        if (config.groupChatForwarding && !muted(g, line.from())
+                && !dev.spog.teamlocator.client.gui.RelayMenuScreen.showingChat(g.id)) {
             String who = config.displayName(String.valueOf(line.from()), line.name());
             if (line.message()) {
                 RelayChatMessages.showGroup(g.name, who, line.text());

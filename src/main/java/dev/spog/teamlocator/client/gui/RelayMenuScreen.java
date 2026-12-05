@@ -119,6 +119,8 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
     private static final Identifier REJECT =
             Identifier.fromNamespaceAndPath(TeamLocatorConstants.MOD_ID, "textures/mark_reject.png");
     private static final int MARK = 18;
+    private static final Identifier LEAVE =
+            Identifier.fromNamespaceAndPath(TeamLocatorConstants.MOD_ID, "textures/leave.png");
     private static final Identifier BACK =
             Identifier.fromNamespaceAndPath(TeamLocatorConstants.MOD_ID, "textures/back.png");
     /** How long a line at the top of the Groups tab stays. */
@@ -245,6 +247,12 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
     /** Shows a group's settings page, for the client gametest. */
     public void openSettingsForTest(String group) {
         settingsFor = group;
+    }
+
+    /** Whether a Relay menu is open on {@code group}'s chat, which then needs no copy in the game's chat. */
+    public static boolean showingChat(String group) {
+        return Minecraft.getInstance().gui.screen() instanceof RelayMenuScreen menu && menu.activeTab() == Tab.GROUPS
+                && group.equals(menu.chatFor) && menu.settingsFor == null;
     }
 
     /** Shows a group's chat, for the client gametest. */
@@ -1096,10 +1104,12 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
         boolean owner = g.ownedBy(Groups.self());
         int top = body.y() - 4;
         drawIconButton(body, body.x(), top, BACK, COG_SIZE, TrustListPanel.Tone.PLAIN, () -> settingsFor = null);
-        body.graphics().text(body.font(), Component.literal(g.name), body.x() + SQUARE + 8, body.y(),
+        // The name and the server level with the middle of the back button.
+        int textY = top + (SQUARE - 8) / 2;
+        body.graphics().text(body.font(), Component.literal(g.name), body.x() + SQUARE + 8, textY,
                 SporeTheme.TITLE_COLOR, false);
         body.graphics().text(body.font(), Component.literal(g.serverHeading()),
-                body.right() - SporeTheme.CARD_PADDING - body.font().width(g.serverHeading()), body.y(),
+                body.right() - SporeTheme.CARD_PADDING - body.font().width(g.serverHeading()), textY,
                 SporeTheme.MUTED_COLOR, false);
         body.advance(SporeTheme.ROW_HEIGHT + 6);
         drawStatus(body);
@@ -1113,11 +1123,8 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
                     RelayLang.text("relay.groups.settings.invites.desc"), on -> Groups.setInvites(g, on));
         }
 
-        // This player's own, which no one else sees.
+        // This player's own, which no one else sees; the whole group is muted from the chat's header.
         TeamConfig.GroupPrefs prefs = config.prefs(g.id);
-        body.section(RelayLang.text("relay.groups.yours"));
-        body.toggle(RelayLang.text("relay.groups.yours.mute"), prefs.muted, true,
-                RelayLang.text("relay.groups.yours.mute.desc"), on -> toggleGroupMute(g));
 
         if (owner || g.invites) {
             body.section(RelayLang.text("relay.groups.invite"));
@@ -1150,8 +1157,7 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
             }
         }
 
-        body.section(RelayLang.text("relay.groups.members", g.members.size()),
-                RelayLang.text("relay.groups.members.hint"));
+        body.section(RelayLang.text("relay.groups.members", g.members.size()));
         body.columnHeading(RelayLang.text("relay.config.column.alerts"), 0, 2);
         body.columnHeading(RelayLang.text("relay.config.column.visibility"), 1, 2);
         body.endHeadings();
@@ -1203,11 +1209,14 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
             }
             body.advance(SporeTheme.ROW_HEIGHT);
         }
+        // Leave, a red square in the middle at the foot.
         body.advance(6);
         int leaveTop = body.y() - 4;
-        TrustListPanel.drawButton(body, body.controlX(90), leaveTop, 90, RelayLang.text("relay.groups.leave"),
-                true, () -> askToLeave(g));
-        body.advance(SporeTheme.ROW_HEIGHT);
+        int leaveLeft = (body.x() + body.right() - SporeTheme.CARD_PADDING - SQUARE) / 2;
+        drawIconButton(body, leaveLeft, leaveTop, LEAVE, COG_SIZE, TrustListPanel.Tone.DANGER, () -> askToLeave(g));
+        body.tooltipFor(leaveLeft, leaveTop, leaveLeft + SQUARE, leaveTop + SQUARE,
+                RelayLang.text("relay.groups.leave"));
+        body.advance(SQUARE + 4);
     }
 
     private void invite(Group g) {

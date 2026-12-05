@@ -29,6 +29,9 @@ public final class Messages {
      *   <li>v4 — the client has no help alerts. The relay sends a v4+ session no pings or
      *       availability probes, and so never names it among an older client's receivers; v1-v3
      *       clients keep sending and receiving alerts among themselves as before.</li>
+     *   <li>v5 — groups ({@code group-*}). The relay keeps them and sends their changes only to
+     *       v5+ sessions; the trust a group gives is applied by each member's client in the sets
+     *       it already sends, so routing and older clients are untouched.</li>
      * </ul>
      *
      * <p>Every field added since v1 is <em>optional</em> on the wire, and every message a client
@@ -39,13 +42,16 @@ public final class Messages {
      * <em>non</em>-additive change (renaming or removing a field, or changing its meaning) would
      * break this and would need a real negotiation, not just a version bump.
      */
-    public static final int PROTOCOL_VERSION = 4;
+    public static final int PROTOCOL_VERSION = 5;
 
     /** The lowest protocol version whose clients understand availability probes. */
     public static final int AVAILABILITY_MIN_VERSION = 3;
 
     /** The first protocol version whose clients have no help alerts, and so are sent none. */
     public static final int NO_ALERTS_VERSION = 4;
+
+    /** The first protocol version whose clients know groups, and so are sent them. */
+    public static final int GROUPS_VERSION = 5;
 
     /**
      * The oldest client protocol the relay still accepts. The relay serves anything in
@@ -558,6 +564,194 @@ public final class Messages {
 
         public PingAck(List<String> receivers) {
             this.receivers = receivers;
+        }
+    }
+
+    // ---- groups (v5) ----
+    //
+    // Client -> relay, all carrying the group's id as {@code group} where one is named:
+    //   group-sync {known: {id: rev}}          after auth-ok, the revisions it has cached
+    //   group-create {name, label}             on the sender's current server
+    //   group-rename {group, name}             owner only
+    //   group-settings {group, sharing, invites} owner only; either may be absent
+    //   group-invite {group, player, name}     owner, or any member while invites is on
+    //   group-uninvite {group, player}         owner only
+    //   group-answer {group, accept}           the invitee
+    //   group-kick {group, player}             owner only
+    //   group-transfer {group, player}         owner only
+    //   group-leave {group}
+    //   group-chat {group, text, color?, echo?} a member; sent on to the other members (and with
+    //                                          echo, back to the sender too) as
+    //                                          group-chat {group, from, name, text, seq, at, kind, color}
+    //                                          -- kind set for the relay's own lines, sent to every
+    //                                          member: invited, joined, left, kicked
+    //   group-history {group, before?}         a member; a page of older lines comes back as
+    //                                          group-history {group, before, lines, more}
+
+    /** One group as a member caches it. Ids are hex, so a JSON number cannot round them. */
+    public static final class GroupInfo {
+        public String id;
+        public int rev;
+        public String name;
+        /** The relay scope of the server it belongs to: the owner's at creation. */
+        public String server;
+        /** What the owner's server list called that server, for headings. */
+        public String label;
+        public String owner;
+        /** Whether members share coordinates with each other, or only pings and chat. */
+        public boolean sharing;
+        /** Whether any member may invite; if not, only the owner may. */
+        public boolean invites;
+        public List<GroupMember> members;
+        /** Players invited and not yet answered. */
+        public List<GroupMember> invited;
+    }
+
+    public static final class GroupMember {
+        public String id;
+        public String name;
+
+        public GroupMember(String id, String name) {
+            this.id = id;
+            this.name = name;
+        }
+    }
+
+    /** A group the receiver is in, new or changed. Replaces whatever copy they have. */
+    public static final class GroupState {
+        public String type = "group-state";
+        public GroupInfo group;
+
+        public GroupState(GroupInfo group) {
+            this.group = group;
+        }
+    }
+
+    /** The receiver is no longer in this group: they left, were removed, or it ended. */
+    public static final class GroupRemoved {
+        public String type = "group-removed";
+        public String group;
+
+        public GroupRemoved(String group) {
+            this.group = group;
+        }
+    }
+
+    /** Every invite the receiver has open, replacing the last list. */
+    public static final class GroupInvites {
+        public String type = "group-invites";
+        public List<GroupInvite> invites;
+
+        public GroupInvites(List<GroupInvite> invites) {
+            this.invites = invites;
+        }
+    }
+
+    public static final class GroupInvite {
+        public String group;
+        public String name;
+        public String label;
+        public String server;
+        /** The owner's name, and UUID. */
+        public String from;
+        public String fromId;
+
+        public GroupInvite(String group, String name, String label, String server, String from, String fromId) {
+            this.fromId = fromId;
+            this.group = group;
+            this.name = name;
+            this.label = label;
+            this.server = server;
+            this.from = from;
+        }
+    }
+
+    /** A member's chat message to their group, sent on to the other members. */
+    public static final class GroupChat {
+        public String type = "group-chat";
+        public String group;
+        /** The sender's UUID, and the name the group knows them by. */
+        public String from;
+        public String name;
+        public String text;
+        /** Its place in the group's history, and when the relay took it, in epoch millis. */
+        public long seq;
+        public long at;
+        /** Null for a message; else what happened to {@code from}: invited, joined, left, kicked. */
+        public String kind;
+        /** {@code from}'s ping colour, {@code #rrggbb}, or null if not known. */
+        public String color;
+
+        public GroupChat(String group, String from, String name, String text, long seq, long at,
+                         String kind, String color) {
+            this.group = group;
+            this.from = from;
+            this.name = name;
+            this.text = text;
+            this.seq = seq;
+            this.at = at;
+            this.kind = kind;
+            this.color = color;
+        }
+    }
+
+    /** A page of a group's chat history, oldest first, for a {@code group-history} request. */
+    public static final class GroupHistory {
+        public String type = "group-history";
+        public String group;
+        /** The request's {@code before}, or null for the newest page. */
+        public Long before;
+        public java.util.List<Line> lines;
+        /** Whether anything older is left to ask for. */
+        public boolean more;
+
+        public static final class Line {
+            public long seq;
+            public long at;
+            public String from;
+            public String name;
+            public String text;
+            public String kind;
+            public String color;
+
+            public Line(long seq, long at, String from, String name, String text, String kind, String color) {
+                this.seq = seq;
+                this.at = at;
+                this.from = from;
+                this.name = name;
+                this.text = text;
+                this.kind = kind;
+                this.color = color;
+            }
+        }
+
+        public GroupHistory(String group, Long before, java.util.List<Line> lines, boolean more) {
+            this.group = group;
+            this.before = before;
+            this.lines = lines;
+            this.more = more;
+        }
+    }
+
+    /** Which members are on the group's server right now. Not cached: it changes all the time. */
+    public static final class GroupPresence {
+        public String type = "group-presence";
+        public String group;
+        public List<String> online;
+
+        public GroupPresence(String group, List<String> online) {
+            this.group = group;
+            this.online = online;
+        }
+    }
+
+    /** A group request was refused; {@code reason} is a short code the client words itself. */
+    public static final class GroupError {
+        public String type = "group-error";
+        public String reason;
+
+        public GroupError(String reason) {
+            this.reason = reason;
         }
     }
 }

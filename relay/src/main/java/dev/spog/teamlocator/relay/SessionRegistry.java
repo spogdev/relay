@@ -92,6 +92,11 @@ public final class SessionRegistry {
         return m == null ? List.of() : List.copyOf(m.values());
     }
 
+    /** The live authenticated session of this player, or null. */
+    public Session byUuid(UUID player) {
+        return byUuid.get(player);
+    }
+
     /** Every authenticated session, regardless of scope (pings cross scopes; positions don't). */
     public Collection<Session> allSessions() {
         return List.copyOf(byUuid.values());

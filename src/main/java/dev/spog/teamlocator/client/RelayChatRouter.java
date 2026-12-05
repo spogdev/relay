@@ -1,5 +1,8 @@
 package dev.spog.teamlocator.client;
 
+import dev.spog.teamlocator.client.config.TeamConfig;
+import dev.spog.teamlocator.client.groups.Group;
+import dev.spog.teamlocator.client.groups.Groups;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
 import net.minecraft.ChatFormatting;
@@ -47,7 +50,14 @@ public final class RelayChatRouter {
                     .withStyle(ChatFormatting.RED));
             return true;
         }
-        TeamLocatorClient.RELAY.sendChat(text);
+        Group group = Groups.get(config.defaultGroupChat == TeamConfig.DefaultGroupChat.LAST_RECEIVED
+                ? config.lastGroupReceived : config.lastGroupSent);
+        if (group != null) {
+            Groups.sendChat(group, text);
+        } else {
+            // No group to send to yet: trusted players get it, as before groups.
+            TeamLocatorClient.RELAY.sendChat(text);
+        }
         return true;
     }
 }

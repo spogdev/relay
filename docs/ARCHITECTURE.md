@@ -70,6 +70,22 @@ viewers, mutual-trust alerts, block filtering, cross-server scoping, unauthentic
 rejection, armor gating, and scope keying. Run `./gradlew :relay:test` after touching routing or
 scope — a bug in either is a privacy leak, not a cosmetic fault.
 
+## Groups
+
+Since protocol v5 players can be in groups: named sets of players tied to one server (the owner's
+relay scope when the group was made), whose members each trust the others.
+
+The relay only stores groups (`relay/.../Groups.java`: in memory, saved to `groups.bin` in the data
+dir) and tells members when one changes. **The trust a group gives is applied by each member's
+client**, which adds the members of the current server's groups to the `sharingWith`/`alertsWith`
+sets it already sends (`TeamConfig.effectiveSharingSet` and friends). So routing is unchanged and
+clients older than v5 are never sent a `group-*` frame.
+
+A trust-list entry decides for its player over any group. A muted group mutes its members except
+those the trust list has an entry for, and a member is muted only when every group they share with
+us mutes them. Clients cache their groups in `config/relay-groups.json` and send the cached
+revisions in `group-sync` on connect; the relay sends back only what moved.
+
 ## Optional integrations
 
 Xaero's Minimap and World Map are `compileOnly`: every `xaero.*` reference sits behind an

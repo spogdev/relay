@@ -60,7 +60,7 @@ public final class RelayClient {
      * receivers it reports to older clients. The relay accepts older clients from v1 up (and treats
      * newer ones as its own version), so this need not move in lockstep with the relay.
      */
-    private static final int PROTOCOL_VERSION = 4;
+    private static final int PROTOCOL_VERSION = 5;
     /**
      * Ceiling for reconnect backoff. 15s so a relay that goes down (reboot, redeploy) is picked up
      * again within ~15s of returning, rather than leaving clients dark for up to half a minute.
@@ -694,6 +694,11 @@ public final class RelayClient {
         return 0xFFFFFFFF;
     }
 
+    /** Sends a frame built elsewhere -- the group requests -- if the relay has let us in. */
+    public void sendRaw(JsonObject o) {
+        sendIfReady(o);
+    }
+
     private void sendIfReady(JsonObject o) {
         if (isReady()) {
             sendJson(o);
@@ -786,7 +791,7 @@ public final class RelayClient {
             case "map-ping-removed" -> onMapPingRemoved(obj);
             case "chat-broadcast" -> onChat(obj);
             case "waypoint-broadcast" -> onWaypoint(obj);
-            default -> { }
+            default -> dev.spog.teamlocator.client.groups.Groups.handle(obj.get("type").getAsString(), obj);
         }
     }
 
@@ -985,6 +990,8 @@ public final class RelayClient {
         // on change, so without this a reconnect (a relay reboot, say) would leave teammates seeing
         // no armor for us until our next equipment change.
         sendTrust(sharingSet.get(), alertSet.get());
+        // The group revisions we have cached; the relay answers with whatever moved since.
+        dev.spog.teamlocator.client.groups.Groups.sync();
         onReauthenticated.run();
     }
 

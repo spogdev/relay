@@ -150,7 +150,10 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
     private int[] invitesArea;
     private int invitesMax;
 
-    /** The face under the pointer this frame, for its name above it: the name, its middle and its top. */
+    /**
+     * The face or icon button under the pointer this frame, for its name pinned above it: the
+     * name, its middle and its top.
+     */
     private record FaceTip(String name, int x, int top) {
     }
 
@@ -483,6 +486,15 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
         drawIconButton(body, x, top, icon, size, null, tone, run);
     }
 
+    /** A square icon button's name, pinned above it like a face's while the pointer is on it. */
+    private void tipFor(Body body, int x, int top, Component name) {
+        int my = body.mouseY();
+        if (my >= body.viewTop() && my < body.viewBottom()
+                && SporeDraw.inside(body.mouseX(), my, x, top, SQUARE, SQUARE)) {
+            faceTip = new FaceTip(name.getString(), x + SQUARE / 2, top);
+        }
+    }
+
     /** How wide {@link #drawIconButton} makes a button with {@code label} after its icon. */
     private static int iconButtonWidth(Body body, int size, Component label) {
         return label == null ? SQUARE : 6 + size + 4 + body.font().width(label) + 7;
@@ -715,6 +727,7 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
             finishRename(true);
             chatFor = null;
         });
+        tipFor(body, left, top, RelayLang.text("relay.groups.back"));
         int mid = (left + right) / 2;
         if (g.id.equals(renaming)) {
             renameBox.place(gfx, mid - 70, top, 140, body.viewTop(), body.viewBottom(), renameBox.isFocused());
@@ -735,17 +748,17 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
             finishRename(true);
             settingsFor = g.id;
         });
+        tipFor(body, cogLeft, top, RelayLang.text("relay.groups.settings"));
         boolean muted = config.prefs(g.id).muted;
         int muteLeft = cogLeft - 4 - SQUARE;
         drawIconButton(body, muteLeft, top, muted ? SOUND_OFF : SOUND_ON, COG_SIZE, TrustListPanel.Tone.PLAIN,
                 () -> toggleGroupMute(g));
-        body.tooltipFor(muteLeft, top, muteLeft + SQUARE, top + SQUARE,
-                RelayLang.text(muted ? "relay.groups.chat.unmute" : "relay.groups.chat.mute"));
+        tipFor(body, muteLeft, top, RelayLang.text(muted ? "relay.groups.chat.unmute" : "relay.groups.chat.mute"));
         // Inviting, for whoever the group lets: a popup asking for the player's name.
         if (owner || g.invites) {
             int inviteLeft = muteLeft - 4 - SQUARE;
             drawIconButton(body, inviteLeft, top, INVITE, COG_SIZE, TrustListPanel.Tone.PLAIN, () -> openInvite(g));
-            body.tooltipFor(inviteLeft, top, inviteLeft + SQUARE, top + SQUARE, RelayLang.text("relay.groups.invite"));
+            tipFor(body, inviteLeft, top, RelayLang.text("relay.groups.invite"));
         }
         body.advance(SporeTheme.CONTROL_H + 8);
 
@@ -1134,6 +1147,7 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
         boolean owner = g.ownedBy(Groups.self());
         int top = body.y() - 4;
         drawIconButton(body, body.x(), top, BACK, COG_SIZE, TrustListPanel.Tone.PLAIN, () -> settingsFor = null);
+        tipFor(body, body.x(), top, RelayLang.text("relay.groups.back"));
         // The name and the server level with the middle of the back button.
         int textY = top + (SQUARE - 8) / 2;
         body.graphics().text(body.font(), Component.literal(g.name), body.x() + SQUARE + 8, textY,

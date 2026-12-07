@@ -176,11 +176,15 @@ public class GroupsGameTest implements FabricClientGameTest {
                 context.waitTicks(2);
                 context.runOnClient(client -> check(TeamLocatorClient.CONFIG.prefs("a1").muted,
                         "the speaker button mutes the group"));
+                context.runOnClient(client -> check("Unmute".equals(menu.faceTipForTest()),
+                        "the muted speaker's name is pinned above it, got " + menu.faceTipForTest()));
                 context.takeScreenshot("relay-groups-chat-muted");
                 context.getInput().pressMouse(GLFW.GLFW_MOUSE_BUTTON_LEFT);
                 context.waitTicks(2);
                 context.runOnClient(client -> check(!TeamLocatorClient.CONFIG.prefs("a1").muted,
                         "a second click unmutes it"));
+                context.runOnClient(client -> check("Mute".equals(menu.faceTipForTest()),
+                        "the speaker's name follows it back, got " + menu.faceTipForTest()));
 
                 // A double click on the chat's title starts renaming the group, for its owner.
                 context.getInput().setCursorPos(TITLE_X, TITLE_Y);

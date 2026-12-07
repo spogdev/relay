@@ -106,6 +106,7 @@
   "relay.config.hud_position": "Position",
   "relay.config.hud_position.desc": "Where the HUD sits, as a percentage across and down your screen.",
   "relay.config.hud_scale": "Size",
+  "relay.config.hud_scale.desc": "How big the HUD is drawn, from half size to double.",
   "relay.config.player_marker_size": "Marker Size",
   "relay.config.player_marker_opacity": "Idle Opacity",
   "relay.config.player_marker_hide": "Hide Within",

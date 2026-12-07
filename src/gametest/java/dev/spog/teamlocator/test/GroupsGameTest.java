@@ -220,6 +220,13 @@ public class GroupsGameTest implements FabricClientGameTest {
                 context.takeScreenshot("relay-groups-create");
                 context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
                 context.waitTicks(1);
+                context.runOnClient(client -> menu.openInviteForTest("a1"));
+                context.waitTicks(1);
+                context.getInput().typeChars("Herobrine");
+                context.waitTicks(1);
+                context.takeScreenshot("relay-groups-invite");
+                context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
+                context.waitTicks(1);
                 context.runOnClient(client -> menu.askToLeaveForTest("a1"));
                 context.waitTicks(2);
                 context.takeScreenshot("relay-groups-leave-confirm");

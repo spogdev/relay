@@ -123,6 +123,8 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
     private static final int MARK = 18;
     private static final Identifier LEAVE =
             Identifier.of(TeamLocatorConstants.MOD_ID, "textures/leave.png");
+    private static final Identifier INVITE =
+            Identifier.of(TeamLocatorConstants.MOD_ID, "textures/invite.png");
     private static final Identifier BACK =
             Identifier.of(TeamLocatorConstants.MOD_ID, "textures/back.png");
 
@@ -519,6 +521,18 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
                 this::createGroup);
     }
 
+    /** Asks for the name of a player to invite to {@code g}. */
+    private void openInvite(Group g) {
+        finishRename(true);
+        prompt(RelayLang.text("relay.groups.invite.prompt"), inviteName, RelayLang.text("relay.groups.invite.send"),
+                typed -> invite(g, typed));
+    }
+
+    /** Opens the Invite popup for the group with this id, for the client gametest. */
+    public void openInviteForTest(String id) {
+        openInvite(Groups.get(id));
+    }
+
     /**
      * The groups under a heading, a row each, in a dark box. The box's top is as far below the
      * heading's text as that text is below the top of the panel, so the two spacings match.
@@ -727,6 +741,12 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
                 () -> toggleGroupMute(g));
         body.tooltipFor(muteLeft, top, muteLeft + SQUARE, top + SQUARE,
                 RelayLang.text(muted ? "relay.groups.chat.unmute" : "relay.groups.chat.mute"));
+        // Inviting, for whoever the group lets: a popup asking for the player's name.
+        if (owner || g.invites) {
+            int inviteLeft = muteLeft - 4 - SQUARE;
+            drawIconButton(body, inviteLeft, top, INVITE, COG_SIZE, TrustListPanel.Tone.PLAIN, () -> openInvite(g));
+            body.tooltipFor(inviteLeft, top, inviteLeft + SQUARE, top + SQUARE, RelayLang.text("relay.groups.invite"));
+        }
         body.advance(SporeTheme.CONTROL_H + 8);
 
         // The bar at the foot, then the window filling what is left between.
@@ -1095,13 +1115,6 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
                 }
                 return true;
             }
-            if (inviteName.isFocused() && settingsFor != null) {
-                Group g = Groups.get(settingsFor);
-                if (g != null) {
-                    invite(g);
-                }
-                return true;
-            }
         }
         if (event.isEscape() && settingsFor != null) {
             settingsFor = null;
@@ -1143,20 +1156,9 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
         // This player's own, which no one else sees; the whole group is muted from the chat's header.
         TeamConfig.GroupPrefs prefs = config.prefs(g.id);
 
-        if (owner || g.invites) {
-            body.section(RelayLang.text("relay.groups.invite"));
-            body.hoverControlRow();
-            body.graphics().drawText(body.font(), RelayLang.text("relay.groups.invite.player"), body.x(),
-                    body.controlLabelY(), SporeTheme.LABEL_COLOR, true);
-            int boxX = body.controlX(130 + 5 + 65);
-            int rowTop = body.y() - 4;
-            inviteName.place(body.graphics(), boxX, rowTop, 130, body.viewTop(), body.viewBottom(),
-                    inviteName.isFocused());
-            body.addZone(new Zone(boxX, rowTop, boxX + 130, rowTop + SporeTheme.CONTROL_H,
-                    () -> setFocused(inviteName.widget()), StandardCursors.IBEAM));
-            TrustListPanel.drawButton(body, boxX + 135, rowTop, 65, RelayLang.text("relay.groups.invite.send"),
-                    false, () -> invite(g));
-            body.advance(SporeTheme.ROW_HEIGHT + 4);
+        // Invites still waiting on an answer; new ones are sent from the chat's header.
+        if (!g.invited.isEmpty()) {
+            body.section(RelayLang.text("relay.groups.settings.invited"));
             for (Group.Member m : g.invited) {
                 UUID id = safe(m);
                 if (body.rowHovered()) {
@@ -1244,17 +1246,15 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
         body.advance(SQUARE + 4);
     }
 
-    private void invite(Group g) {
-        String typed = inviteName.value().trim();
-        if (typed.isEmpty()) {
-            setFocused(inviteName.widget());
+    private void invite(Group g, String name) {
+        String typed = name.trim();
+        if (g == null || typed.isEmpty()) {
             return;
         }
         PlayerListEntry listed = MinecraftClient.getInstance().getNetworkHandler() != null
                 ? MinecraftClient.getInstance().getNetworkHandler().getPlayerListEntry(typed) : null;
         if (listed != null) {
             Groups.invite(g, listed.getProfile().id(), listed.getProfile().name());
-            inviteName.setValue("");
             return;
         }
         NameLookup.resolve(typed).whenComplete((resolved, err) -> MinecraftClient.getInstance().execute(() -> {
@@ -1262,7 +1262,6 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
                 return;
             }
             Groups.invite(g, resolved.id(), resolved.name());
-            inviteName.setValue("");
         }));
     }
 

@@ -637,6 +637,9 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
             config.hudScale = Math.round((0.5 + f * 1.5) * 20.0) / 20.0;
             config.save();
         });
+        body.tooltipFor(body.x(), body.controlLabelY() - 2,
+                body.x() + body.font().width(RelayLang.text("relay.config.hud_scale")),
+                body.controlLabelY() + 10, RelayLang.text("relay.config.hud_scale.desc"));
         body.advance(SporeTheme.ROW_HEIGHT + 2);
     }
 

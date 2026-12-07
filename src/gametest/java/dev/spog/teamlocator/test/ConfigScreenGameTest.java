@@ -96,6 +96,12 @@ public class ConfigScreenGameTest implements FabricClientGameTest {
             context.takeScreenshot("relay-hover-" + hoverNames[i]);
         }
 
+        // The pointer on the Size label, a hand-drawn row, explains it like the library's rows.
+        context.runOnClient(client -> screen.openTabForTest(TeamLocatorConfigScreen.Tab.HUD));
+        context.getInput().setCursorPos(28, 115);
+        context.waitTicks(5);
+        context.takeScreenshot("relay-hover-size-label");
+        context.runOnClient(client -> screen.openTabForTest(TeamLocatorConfigScreen.Tab.TRUST));
         // A name typed and Add pressed: the lookup's status shows left of the box, on screen.
         context.getInput().setCursorPos(697, 92);
         context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);

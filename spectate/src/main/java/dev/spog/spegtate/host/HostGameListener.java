@@ -50,6 +50,14 @@ public final class HostGameListener implements ServerGamePacketListener {
     }
 
     @Override
+    public void onPacketError(net.minecraft.network.protocol.Packet<?> packet, Exception error) {
+        // 26.4 asks every server-side listener what to do with a packet that failed. The viewer is
+        // this process's own client, so a bad packet is logged and dropped rather than ending the
+        // session.
+        SpectateClient.LOGGER.debug("spectate host: dropped a packet that failed: {}", packet.type(), error);
+    }
+
+    @Override
     public boolean isAcceptingMessages() {
         return connection.isConnected();
     }

@@ -49,7 +49,14 @@ public final class HostLoginListener implements ServerLoginPacketListener {
         this.profile = new GameProfile(id, packet.name());
         // The session id is the profile id: this host serves exactly one client, in its own
         // process, so there is no separate session to track.
-        connection.send(new ClientboundLoginFinishedPacket(profile, id));
+        // No options: a loopback in one process needs neither encryption nor compression, and with
+        // none the client acknowledges straight away instead of asking to apply them.
+        connection.send(new ClientboundLoginFinishedPacket(profile, id, (byte) 0));
+    }
+
+    @Override
+    public void handleOptionsEnabled(net.minecraft.network.protocol.login.ServerboundOptionsAppliedPacket packet) {
+        // Only an answer to options this host never asks for; nothing to do.
     }
 
     @Override

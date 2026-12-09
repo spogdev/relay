@@ -76,9 +76,8 @@ public final class AccessDeniedScreen extends Screen {
     }
 
     @Override
-    public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY,
-                                   float partialTick) {
-        super.extractRenderState(graphics, mouseX, mouseY, partialTick);
+    public void extractRenderState(GuiGraphicsExtractor graphics) {
+        super.extractRenderState(graphics);
         int y = height / 2 - LINE_GAP * 3;
 
         centred(graphics, SpectateLang.string("access.title"), y, TITLE_COLOR);

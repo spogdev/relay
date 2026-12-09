@@ -1,15 +1,13 @@
 package dev.spog.teamlocator.mixin.client;
 
 import dev.spog.teamlocator.client.RelayLang;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.options.controls.KeyBindsScreen;
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * Opens the keybind-name window for the initial build of the screen, and closes it each frame.
+ * Opens the keybind-name window for the initial build of the screen, and closes it when the build ends.
  *
  * <p>{@code addContents} is where the screen constructs its keybind list, so wrapping it is what
  * lets the rows resolve their names. It is targeted in preference to the list's own constructor
@@ -17,29 +15,23 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  * {@code this} does not exist yet; Mixin requires such a handler to be static and refuses to apply
  * otherwise, which previously took down the whole mixin and the screen with it.
  *
- * <p>The clear in the render pass is the safety net. A RETURN injector does not run when its method
- * throws, so if building the rows failed part-way the window would otherwise stay open for the rest
- * of the session and every later lookup would answer. Clearing here bounds that to one frame.
- *
- * <p>Clearing at the head of the render pass is correct because the rows are already built by then:
- * their names were resolved during {@code addContents}, so nothing in the render pass needs the
- * window open.
+ * <p>The window closes in a {@code finally}, so a build that throws part-way cannot leave it open for
+ * the rest of the session, where every later lookup would answer.
  */
 @Mixin(KeyBindsScreen.class)
 public abstract class KeyBindsScreenMixin {
-    @Inject(method = "addContents", at = @At("HEAD"))
-    private void relay$openWindowForBuild(CallbackInfo ci) {
+    /**
+     * Opens the window around the build, and closes it however the build ends. 26.4's screen no
+     * longer draws through a method of its own, so the render-pass clear that used to catch a build
+     * that threw has nothing to hook: the {@code finally} does that job instead.
+     */
+    @WrapMethod(method = "addContents")
+    private void relay$resolveNamesWhileBuilding(Operation<Void> original) {
         RelayLang.setResolvingKeybinds(true);
-    }
-
-    @Inject(method = "addContents", at = @At("RETURN"))
-    private void relay$closeWindowAfterBuild(CallbackInfo ci) {
-        RelayLang.setResolvingKeybinds(false);
-    }
-
-    @Inject(method = "extractRenderState", at = @At("HEAD"))
-    private void relay$closeWindow(GuiGraphicsExtractor graphics, int mouseX, int mouseY,
-                                   float delta, CallbackInfo ci) {
-        RelayLang.setResolvingKeybinds(false);
+        try {
+            original.call();
+        } finally {
+            RelayLang.setResolvingKeybinds(false);
+        }
     }
 }

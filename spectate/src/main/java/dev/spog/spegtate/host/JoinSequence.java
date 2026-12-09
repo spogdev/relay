@@ -65,11 +65,9 @@ public final class JoinSequence {
         CommonPlayerSpawnInfo spectating = new CommonPlayerSpawnInfo(
                 info.dimensionType(),
                 info.dimension(),
-                info.seed(),
                 GameType.SPECTATOR,
                 // previousGameType became Optional in 26.3.
                 java.util.Optional.of(GameType.SPECTATOR),
-                info.isDebug(),
                 info.isFlat(),
                 info.lastDeathLocation(),
                 info.portalCooldown(),

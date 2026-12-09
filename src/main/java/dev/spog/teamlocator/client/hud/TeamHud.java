@@ -112,7 +112,8 @@ public class TeamHud implements HudElement {
     }
 
     @Override
-    public void extractRenderState(GuiGraphicsExtractor graphics, DeltaTracker delta) {
+    public void extractRenderState(GuiGraphicsExtractor graphics) {
+        DeltaTracker delta = graphics.deltaTracker();
         Minecraft mc = Minecraft.getInstance();
         if (!config.hudEnabled || mc.player == null || mc.getConnection() == null
                 || mc.gui.hud.isHidden() || debugScreenOpen(mc)) {

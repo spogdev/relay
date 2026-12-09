@@ -294,9 +294,9 @@ public final class ViewerSession {
 
         // Null ServerData and null parent screen: there is no real server behind this, and the
         // session's own teardown handles failure rather than returning to a screen.
+        // 26.4 takes the target as connection details rather than a host string and port.
         connection.initiateServerboundPlayConnection(
-                address.toString(),
-                0,
+                net.minecraft.network.ServerConnectionDetails.local(address),
                 new ClientHandshakePacketListenerImpl(
                         connection, mc, null, null, false, Duration.ZERO,
                         status -> SpectateClient.LOGGER.debug("spectate login: {}",
@@ -446,11 +446,9 @@ public final class ViewerSession {
                         new net.minecraft.network.protocol.game.CommonPlayerSpawnInfo(
                                 info.dimensionType(),
                                 info.dimension(),
-                                info.seed(),
                                 net.minecraft.world.level.GameType.SPECTATOR,
                                 java.util.Optional.of(
                                         net.minecraft.world.level.GameType.SPECTATOR),
-                                info.isDebug(),
                                 info.isFlat(),
                                 info.lastDeathLocation(),
                                 info.portalCooldown(),

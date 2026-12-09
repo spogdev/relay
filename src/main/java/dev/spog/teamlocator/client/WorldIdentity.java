@@ -1,6 +1,5 @@
 package dev.spog.teamlocator.client;
 
-import dev.spog.teamlocator.mixin.client.BiomeManagerAccessor;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
 import net.minecraft.client.Minecraft;
@@ -18,12 +17,11 @@ import java.util.Locale;
  * <ul>
  *   <li>the address a transfer sent us to, for networks that move players between servers with
  *       transfers rather than a proxy -- each server then has an address of its own;</li>
- *   <li>the world's hashed seed, which every server sends when you join a world. Backends behind a
- *       proxy almost always have their own worlds, and so their own seeds, while shards of one world
- *       share its seed and so still count as one server.</li>
  * </ul>
- * A server that hides its seed sends the same value from every backend, which reads as one server
- * -- how everything behaved before this existed.
+ * Older versions also sent the world's hashed seed, which told apart backends behind one proxy. 26.4
+ * no longer sends it, so the tag carries a fixed zero in its place: every backend behind an address
+ * reads as one server, as it did with a server that hid its seed, and the tab list and loaded players
+ * below still tell who is here.
  *
  * <p>Those are only hints, and they can differ for two players side by side: a server may send each
  * world its own seed or randomise it per player against seed cracking, and one player may have been
@@ -72,8 +70,8 @@ public final class WorldIdentity {
         if (mc.level == null) {
             return null;
         }
-        long seed = ((BiomeManagerAccessor) mc.level.getBiomeManager()).relay$biomeZoomSeed();
         String address = transferredTo;
-        return (address == null ? "" : address) + "/" + Long.toHexString(seed);
+        // No seed to send: 26.4 dropped it from the join packet.
+        return (address == null ? "" : address) + "/0";
     }
 }

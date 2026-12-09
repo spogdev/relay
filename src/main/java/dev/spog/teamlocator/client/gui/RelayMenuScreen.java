@@ -25,7 +25,7 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.multiplayer.PlayerInfo;
-import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.Util;
@@ -516,7 +516,7 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
             case PLAIN -> hovered ? SporeTheme.TITLE_COLOR : SporeTheme.LABEL_COLOR;
         };
         int iconX = label == null ? x + (SQUARE - size) / 2 : x + 6;
-        body.graphics().blit(RenderPipelines.GUI_TEXTURED, icon, iconX, top + (SQUARE - size) / 2,
+        body.graphics().blit(GuiPipeline.TEXTURED, icon, iconX, top + (SQUARE - size) / 2,
                 0, 0, size, size, size, size, tint);
         if (label != null) {
             body.graphics().text(body.font(), label, iconX + size + 4, top + (SQUARE - 8) / 2, tint, false);
@@ -634,7 +634,7 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
         px += dot + 4;
         gfx.text(font, Component.literal(on), px, nameTop + 6, SporeTheme.LABEL_COLOR, false);
         px += font.width(on) + 8;
-        gfx.blit(RenderPipelines.GUI_TEXTURED, MEMBERS, px, nameTop + (SporeTheme.CONTROL_H - ICON) / 2, 0, 0,
+        gfx.blit(GuiPipeline.TEXTURED, MEMBERS, px, nameTop + (SporeTheme.CONTROL_H - ICON) / 2, 0, 0,
                 ICON, ICON, ICON, ICON, SporeTheme.LABEL_COLOR);
         px += ICON + 3;
         gfx.text(font, Component.literal(total), px, nameTop + 6, SporeTheme.LABEL_COLOR, false);
@@ -890,7 +890,7 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
             case "invited" -> ICON_INVITED;
             default -> ICON_LEFT;
         };
-        gfx.blit(RenderPipelines.GUI_TEXTURED, icon, x, y, 0, 0, ICON, ICON, ICON, ICON);
+        gfx.blit(GuiPipeline.TEXTURED, icon, x, y, 0, 0, ICON, ICON, ICON, ICON);
     }
 
     private void sendChat(Group g) {
@@ -1195,7 +1195,7 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
         body.section(members);
         int headingY = body.y() - body.font().lineHeight - 10;
         int iconX = body.x() + body.font().width(members) + 6;
-        body.graphics().blit(RenderPipelines.GUI_TEXTURED, MEMBERS, iconX, headingY - 1, 0, 0, ICON, ICON, ICON, ICON,
+        body.graphics().blit(GuiPipeline.TEXTURED, MEMBERS, iconX, headingY - 1, 0, 0, ICON, ICON, ICON, ICON,
                 SporeTheme.TITLE_COLOR);
         body.graphics().text(body.font(), Component.literal(String.valueOf(g.members.size())), iconX + ICON + 3,
                 headingY, SporeTheme.TITLE_COLOR);

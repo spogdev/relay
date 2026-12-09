@@ -12,7 +12,7 @@ import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElement;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.resources.Identifier;
 
 /**
@@ -40,7 +40,8 @@ public final class PingWheelRenderer implements HudElement {
     private static final int LABEL = 0xFFFFFFFF;
 
     @Override
-    public void extractRenderState(GuiGraphicsExtractor graphics, DeltaTracker delta) {
+    public void extractRenderState(GuiGraphicsExtractor graphics) {
+        DeltaTracker delta = graphics.deltaTracker();
         PingWheel wheel = PingWheel.INSTANCE;
         Minecraft mc = Minecraft.getInstance();
         if (!wheel.isOpen() || mc.getUser() == null) {
@@ -78,7 +79,7 @@ public final class PingWheelRenderer implements HudElement {
             double angle = PingWheel.angle(i, kinds.length);
             int sx = cx + (int) Math.round(Math.sin(angle) * ICON_DISTANCE);
             int sy = cy - (int) Math.round(Math.cos(angle) * ICON_DISTANCE);
-            graphics.blit(RenderPipelines.GUI_TEXTURED, kinds[i].texture, sx - ICON / 2, sy - ICON / 2,
+            graphics.blit(GuiPipeline.TEXTURED, kinds[i].texture, sx - ICON / 2, sy - ICON / 2,
                     0, 0, ICON, ICON, ICON, ICON, tint);
         }
 

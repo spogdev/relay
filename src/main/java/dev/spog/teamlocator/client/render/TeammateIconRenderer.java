@@ -127,7 +127,8 @@ public final class TeammateIconRenderer implements HudElement {
     }
 
     @Override
-    public void extractRenderState(GuiGraphicsExtractor graphics, DeltaTracker delta) {
+    public void extractRenderState(GuiGraphicsExtractor graphics) {
+        DeltaTracker delta = graphics.deltaTracker();
         // The master switch turns markers off entirely, whichever renderer would draw them.
         if (!TeamLocatorClient.CONFIG.playerMarkersEnabled) {
             return;

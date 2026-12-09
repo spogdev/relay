@@ -14,7 +14,6 @@
     "client.KeyBindsScreenMixin",
     "client.LanguageManagerMixin",
     "client.KeybindContentsMixin",
-    "client.BiomeManagerAccessor",
     "client.ConnectScreenMixin",
     "client.MouseHandlerMixin"
   ],

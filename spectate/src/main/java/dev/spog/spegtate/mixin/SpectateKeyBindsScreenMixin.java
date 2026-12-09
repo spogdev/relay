@@ -1,12 +1,10 @@
 package dev.spog.spegtate.mixin;
 
 import dev.spog.spegtate.SpectateLang;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.options.controls.KeyBindsScreen;
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
  * Opens this addon's keybind-name window for the initial build of the controls screen.
@@ -24,26 +22,23 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  * {@code this} does not exist yet; Mixin requires such a handler to be static and refuses to apply
  * otherwise, which would fail the whole mixin and take the screen down with it.
  *
- * <p>The clear in the render pass is the safety net. A RETURN injector does not run when its
- * method throws, so if building the rows failed part-way the window would otherwise stay open for
- * the rest of the session and every later lookup would answer. Clearing here bounds that to one
- * frame, and is correct because the rows are already built by then.
+ * <p>The window closes in a {@code finally}, so a build that throws part-way cannot leave it open for
+ * the rest of the session, where every later lookup would answer.
  */
 @Mixin(KeyBindsScreen.class)
 public abstract class SpectateKeyBindsScreenMixin {
-    @Inject(method = "addContents", at = @At("HEAD"))
-    private void spegtate$openWindowForBuild(CallbackInfo ci) {
+    /**
+     * Opens the window around the build, and closes it however the build ends. 26.4's screen no
+     * longer draws through a method of its own, so the render-pass clear that used to catch a build
+     * that threw has nothing to hook: the {@code finally} does that job instead.
+     */
+    @WrapMethod(method = "addContents")
+    private void spegtate$resolveNamesWhileBuilding(Operation<Void> original) {
         SpectateLang.setResolvingKeybinds(true);
-    }
-
-    @Inject(method = "addContents", at = @At("RETURN"))
-    private void spegtate$closeWindowAfterBuild(CallbackInfo ci) {
-        SpectateLang.setResolvingKeybinds(false);
-    }
-
-    @Inject(method = "extractRenderState", at = @At("HEAD"))
-    private void spegtate$closeWindow(GuiGraphicsExtractor graphics, int mouseX, int mouseY,
-                                           float delta, CallbackInfo ci) {
-        SpectateLang.setResolvingKeybinds(false);
+        try {
+            original.call();
+        } finally {
+            SpectateLang.setResolvingKeybinds(false);
+        }
     }
 }

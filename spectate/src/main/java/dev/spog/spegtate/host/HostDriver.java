@@ -398,6 +398,8 @@ public final class HostDriver {
                         new net.minecraft.world.phys.Vec3(x, y, z)),
                 yaw,
                 pitch,
+                // 26.4 carries the head's yaw in this packet too.
+                headYaw,
                 onGround));
         // The head is rotated separately. The position sync above carries only the body yaw, and a
         // player's head turns independently of its body -- so with no head packet the head held

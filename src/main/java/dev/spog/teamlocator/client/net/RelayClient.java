@@ -589,7 +589,7 @@ public final class RelayClient {
         }
         lastPingSoundAt.put(owner, now);
         mc.execute(() -> mc.getSoundManager().playDelayed(
-                SimpleSoundInstance.forUI(RelaySounds.PING, 1.0f), 0));
+                SimpleSoundInstance.forUI(net.minecraft.core.registries.BuiltInRegistries.SOUND_EVENT.wrapAsHolder(RelaySounds.PING)), 0));
     }
 
     /**

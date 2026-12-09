@@ -13,7 +13,6 @@ import net.fabricmc.fabric.api.client.command.v2.ClientCommands;
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.PlayerInfo;
-import net.minecraft.commands.SharedSuggestionProvider;
 
 import java.util.Locale;
 import java.util.UUID;
@@ -39,11 +38,13 @@ public final class RelayCommand {
     public static void register() {
         // Names in the tab list, for adding someone you are playing alongside.
         SuggestionProvider<FabricClientCommandSource> online = (ctx, builder) ->
-                SharedSuggestionProvider.suggest(ctx.getSource().getOnlinePlayerNames(), builder);
+                suggest(ctx.getSource().getClient().getConnection() == null ? java.util.List.of()
+                        : ctx.getSource().getClient().getConnection().getOnlinePlayers().stream()
+                                .map(p -> p.getProfile().name()).toList(), builder);
         // Names on the list in use, for taking someone off it.
         SuggestionProvider<FabricClientCommandSource> trusted = (ctx, builder) -> {
             TeamConfig.TrustList list = TeamLocatorClient.CONFIG.activeList();
-            return SharedSuggestionProvider.suggest(list == null ? java.util.List.of()
+            return suggest(list == null ? java.util.List.of()
                     : list.trusted.stream().map(e -> e.name).filter(n -> n != null).toList(), builder);
         };
         ClientCommandRegistrationCallback.EVENT.register((dispatcher, buildContext) ->
@@ -136,5 +137,20 @@ public final class RelayCommand {
         TeamLocatorClient.CONFIG.save();
         TeamLocatorClient.syncToServer();
         RelayChat.send(RelayLang.text("relay.toggle_target.removed", RelayChat.value(match.name)));
+    }
+
+    /**
+     * Offers the names that start with what has been typed, ignoring case. Vanilla's own helper for
+     * this went in 26.4.
+     */
+    private static java.util.concurrent.CompletableFuture<com.mojang.brigadier.suggestion.Suggestions> suggest(
+            Iterable<String> names, com.mojang.brigadier.suggestion.SuggestionsBuilder builder) {
+        String typed = builder.getRemaining().toLowerCase(java.util.Locale.ROOT);
+        for (String name : names) {
+            if (name.toLowerCase(java.util.Locale.ROOT).startsWith(typed)) {
+                builder.suggest(name);
+            }
+        }
+        return builder.buildFuture();
     }
 }

@@ -5,7 +5,7 @@ import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.resources.Identifier;
 
 /**
@@ -83,7 +83,7 @@ public final class HealthRenderer {
         }
         int iconX = x + LEADING_GAP;
         int iconY = y + (contentHeight - ICON_SIZE) / 2 - ICON_RAISE;
-        graphics.blitSprite(RenderPipelines.GUI_TEXTURED, HEART_SPRITE,
+        graphics.blitSprite(GuiPipeline.TEXTURED, HEART_SPRITE,
                 iconX, iconY, ICON_SIZE, ICON_SIZE);
 
         String label = text(entry.health());

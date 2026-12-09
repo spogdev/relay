@@ -79,7 +79,7 @@ public final class PathRenderer {
     }
 
     public static void register() {
-        LevelRenderEvents.AFTER_TRANSLUCENT_TERRAIN.register(context -> {
+        LevelRenderEvents.COLLECT_SUBMITS.register(context -> {
             Minecraft mc = Minecraft.getInstance();
             if (mc.player == null || mc.level == null) {
                 return;

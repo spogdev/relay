@@ -13,7 +13,7 @@ import xaero.map.gui.dropdown.rightclick.RightClickOption;
 import xaero.map.mods.gui.Waypoint;
 
 /**
- * The "Share to trusted" entry in a world-map waypoint's right-click menu.
+ * The "Share to group" entry in a world-map waypoint's right-click menu.
  *
  * <p>Sharing is one-way: this goes to everyone <em>you</em> share with, whether or not they have
  * added you back, because showing someone a location is a gift rather than a conversation. They
@@ -28,7 +28,7 @@ public final class WaypointShareOption extends RightClickOption {
     private final Waypoint waypoint;
 
     public WaypointShareOption(Waypoint waypoint, IRightClickableElement element, int index) {
-        super("Share to trusted", index, element);
+        super("Share to group", index, element);
         this.waypoint = waypoint;
     }
 

@@ -41,9 +41,9 @@ public class TestPlayerGameTest implements FabricClientGameTest {
 
             // A coloured name in a message reads as the name, not the component's debug form.
             context.runOnClient(client -> {
-                String added = RelayLang.text("relay.toggle_target.added", RelayChat.value("Notch"))
+                String joined = RelayLang.text("relay.command.group.accepted", RelayChat.value("Notch"))
                         .getString();
-                check("Added Notch to your trust list".equals(added), "chat shows the name, got " + added);
+                check("Joined Notch".equals(joined), "chat shows the name, got " + joined);
             });
 
             context.runOnClient(client -> client.getConnection().sendCommand("relaytestplayer"));

@@ -4,7 +4,6 @@ import com.mojang.blaze3d.platform.InputConstants;
 import dev.spog.teamlocator.TeamLocatorConstants;
 import dev.spog.teamlocator.client.compat.xaero.XaeroCompat;
 import dev.spog.teamlocator.client.config.TeamConfig;
-import dev.spog.teamlocator.client.config.TrustEntry;
 import dev.spog.teamlocator.client.render.PingRenderer;
 import dev.spog.teamlocator.client.render.PingWheelRenderer;
 
@@ -23,7 +22,6 @@ import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
@@ -50,10 +48,6 @@ public class TeamLocatorClient implements ClientModInitializer {
     /** Send our own position every 4 client ticks (5 Hz), matching the old broadcast interval. */
     private static final int POSITION_INTERVAL_TICKS = 4;
 
-    /** How far the toggle-target keybind searches along the crosshair ray, in blocks. */
-    private static final double TARGET_RANGE = 64.0;
-
-    private static KeyMapping toggleTargetKey;
     private static KeyMapping mapPingKey;
     private static KeyMapping configKey;
     private static KeyMapping groupsKey;
@@ -78,8 +72,6 @@ public class TeamLocatorClient implements ClientModInitializer {
         KeyMapping.Category category = KeyMapping.Category.register(
                 Identifier.fromNamespaceAndPath(TeamLocatorConstants.MOD_ID, "main"));
         int unbound = InputConstants.UNKNOWN.getValue();
-        toggleTargetKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
-                "key.relay.toggle_target", InputConstants.Type.KEYSYM, unbound, category));
         configKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
                 "key.relay.open_config", InputConstants.Type.KEYSYM, unbound, category));
         groupsKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
@@ -133,9 +125,6 @@ public class TeamLocatorClient implements ClientModInitializer {
             PingState.reset();
             // A new connection means the relay holds no armor for us; re-send on the next tick.
             ARMOR_REPORTER.reset();
-            // Restore this server's remembered active list before connecting, so the very first
-            // trust push already carries the right set.
-            CONFIG.onScopeChanged();
             CONFIG.rememberServer(TeamConfig.currentRelayScope(),
                     client.getCurrentServer() != null ? client.getCurrentServer().ip : null);
             // Vanilla just called Mojang's joinServer to enter this world, and authlib shares one
@@ -154,9 +143,6 @@ public class TeamLocatorClient implements ClientModInitializer {
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             RelayCommand.tick(client);
-            while (toggleTargetKey.consumeClick()) {
-                toggleTargetedPlayer(client);
-            }
             tickPingKey(client);
             EscapeTunnels.tick(client);
             while (configKey.consumeClick()) {
@@ -193,12 +179,6 @@ public class TeamLocatorClient implements ClientModInitializer {
         TestPlayers.clear();
         ClientState.reset();
         PingState.reset();
-        // Leaving a server: the server list is unreachable at the menu, so fall back to GLOBAL
-        // without touching serverModes — the next join restores that server's own choice. Done
-        // explicitly rather than via onScopeChanged() because getCurrentServer() may still be
-        // populated at this point, which would re-pin the departed server's mode.
-        CONFIG.activeMode = TeamConfig.Mode.GLOBAL;
-        CONFIG.save();
         // Back to the "menu" scope, not a full disconnect. Named outright: the departed server's
         // connection can still be readable here, and currentRelayScope() would then file us
         // under that server again, keeping us "on" it for as long as we sit in the menu.
@@ -208,42 +188,6 @@ public class TeamLocatorClient implements ClientModInitializer {
     /** Whether the Show Paths key is being held, which draws every route regardless of setting. */
     public static boolean showPathsHeld() {
         return showPathsKey != null && showPathsKey.isDown();
-    }
-
-    /**
-     * Toggle trust for the player under the crosshair in the active list (keybind action): if they
-     * are already trusted, remove them; if not, add them. One key for both directions, so a player
-     * can trust someone they're looking at and untrust them the same way.
-     */
-    private static void toggleTargetedPlayer(Minecraft client) {
-        LocalPlayer player = client.player;
-        if (player == null || client.level == null) {
-            return;
-        }
-        AbstractClientPlayer target = playerUnderCrosshair(client, player);
-        TeamConfig.TrustList list = CONFIG.activeList();
-        if (target == null || list == null) {
-            return;
-        }
-        UUID id = target.getUUID();
-        String name = target.getName().getString();
-        boolean removed = list.trusted.removeIf(e -> {
-            try {
-                return e.uuid().equals(id);
-            } catch (RuntimeException ex) {
-                return false; // corrupt uuid string in config; leave it alone
-            }
-        });
-        if (removed) {
-            CONFIG.save();
-            syncToServer();
-            RelayChat.send(RelayLang.text("relay.toggle_target.removed", RelayChat.value(name)));
-        } else {
-            list.trusted.add(new TrustEntry(id, name));
-            CONFIG.save();
-            syncToServer();
-            RelayChat.send(RelayLang.text("relay.toggle_target.added", RelayChat.value(name)));
-        }
     }
 
     /**
@@ -352,33 +296,6 @@ public class TeamLocatorClient implements ClientModInitializer {
                 player.level().dimension().identifier(),
                 0xFF000000 | Integer.parseInt(color.substring(1), 16),
                 System.currentTimeMillis(), kind));
-    }
-
-    /**
-     * The nearest player intersecting the crosshair ray. Vanilla's {@code crosshairPickEntity}
-     * only reaches melee range, so cast our own ray against slightly-inflated player boxes —
-     * a teammate being pointed at across a field should still be removable.
-     */
-    private static AbstractClientPlayer playerUnderCrosshair(Minecraft client, LocalPlayer player) {
-        Vec3 eye = player.getEyePosition();
-        Vec3 end = eye.add(player.getViewVector(1.0f).scale(TARGET_RANGE));
-        AbstractClientPlayer best = null;
-        double bestDistSq = Double.MAX_VALUE;
-        for (AbstractClientPlayer candidate : client.level.players()) {
-            if (candidate == player || candidate.isSpectator()) {
-                continue;
-            }
-            var hit = candidate.getBoundingBox().inflate(0.3).clip(eye, end);
-            if (hit.isEmpty()) {
-                continue;
-            }
-            double distSq = hit.get().distanceToSqr(eye);
-            if (distSq < bestDistSq) {
-                bestDistSq = distSq;
-                best = candidate;
-            }
-        }
-        return best;
     }
 
     private static void toggleHud() {

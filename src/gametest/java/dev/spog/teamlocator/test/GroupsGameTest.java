@@ -2,7 +2,6 @@ package dev.spog.teamlocator.test;
 
 import dev.spog.teamlocator.client.TeamLocatorClient;
 import dev.spog.teamlocator.client.config.TeamConfig;
-import dev.spog.teamlocator.client.config.TrustEntry;
 import dev.spog.teamlocator.client.groups.Group;
 import dev.spog.teamlocator.client.groups.Groups;
 import dev.spog.teamlocator.client.gui.RelayMenuScreen;
@@ -63,11 +62,7 @@ public class GroupsGameTest implements FabricClientGameTest {
                     UUID self = client.getUser().getProfileId();
                     TeamConfig config = TeamLocatorClient.CONFIG;
                     config.groupPrefs.clear();
-                    config.activeMode = TeamConfig.Mode.GLOBAL;
                     config.globalShareEnabled = true;
-                    config.global.trusted.clear();
-                    // Notch has an entry of his own, unmuted and shared with: it decides for him.
-                    config.global.trusted.add(new TrustEntry(NOTCH, "Notch"));
                     Groups.clearForTest();
 
                     Group crew = group("a1", "Base Crew", scope, "Test Server", self, true,
@@ -96,18 +91,18 @@ public class GroupsGameTest implements FabricClientGameTest {
                             "a sharing group shares with its members");
                     check(!sharing.contains(self) && !alerts.contains(self), "never with yourself");
                     check(alerts.containsAll(Set.of(NOTCH, JEB, DINNERBONE, STEVE)),
-                            "every member is trusted for pings and chat");
+                            "every member may ping and chat");
                     check(!alerts.contains(UUID.fromString("00000000-0000-0000-0000-000000000001")),
                             "no stranger is");
 
-                    // Muting Base Crew mutes its members, except Notch, whose own entry is unmuted,
-                    // and jeb_, whom Raid Team still has unmuted.
+                    // Muting Base Crew mutes its members, except Notch and jeb_, whom Raid Team
+                    // still has unmuted.
                     config.prefs("a1").muted = true;
                     Set<UUID> muted = config.mutedPingSet();
                     check(muted.containsAll(Set.of(DINNERBONE, GRUMM, ALEX, STEVE)),
                             "a muted group mutes its members");
-                    check(!muted.contains(NOTCH), "the trust list unmutes over a muted group");
-                    check(!muted.contains(JEB), "a member is muted only when all their groups mute them");
+                    check(!muted.contains(NOTCH) && !muted.contains(JEB),
+                            "a member is muted only when all their groups mute them");
                     config.prefs("b2").mutedMembers.add(JEB.toString());
                     check(config.mutedPingSet().contains(JEB), "muted in each group, muted");
 
@@ -118,15 +113,8 @@ public class GroupsGameTest implements FabricClientGameTest {
                     check(!config.effectiveSharingSet().contains(DINNERBONE), "the share switch still stops it all");
                     config.globalShareEnabled = true;
 
-                    // An entry overrides: hidden in the list, so not shared with, whatever the group says.
-                    TrustEntry notch = config.global.trusted.get(0);
-                    notch.hidden = true;
-                    check(!config.effectiveSharingSet().contains(NOTCH), "the trust list hides over a group");
-                    notch.hidden = false;
-
-                    var inherited = config.inheritedHere();
-                    check(!inherited.containsKey(NOTCH) && inherited.containsKey(GRUMM),
-                            "the trust list shows group members it has no entry for");
+                    check(config.nameFor(GRUMM).equals("Grumm"), "a member's name comes from their group");
+                    check(config.nameFor(ALEX).equals("Alex"), "from a group on another server too");
                     config.prefs("a1").muted = false;
                     config.prefs("b2").mutedMembers.clear();
                 });
@@ -251,9 +239,6 @@ public class GroupsGameTest implements FabricClientGameTest {
                 context.waitTicks(2);
                 context.takeScreenshot("relay-groups-invites");
 
-                context.runOnClient(client -> settings.openTabForTest(RelayMenuScreen.Tab.TRUST));
-                context.waitTicks(2);
-                context.takeScreenshot("relay-groups-trust-inherited");
                 context.setScreen(() -> null);
             }
         }

@@ -137,7 +137,7 @@ public class TeamHud implements HudElement {
         int secondary = config.hudSecondaryArgb();
         for (TrackedPos e : entries) {
             // A teammate missing from OUR tab list is, on a proxy network, routinely on a different
-            // backend rather than gone, so the row stays: the name comes from the trust list and the
+            // backend rather than gone, so the row stays: the name comes from our groups and the
             // face is fetched by UUID.
             int pri = primary;
             int sec = secondary;
@@ -153,8 +153,8 @@ public class TeamHud implements HudElement {
             // Shown whether or not coords are: which server they are on matters either way.
             String server = WorldIdentity.sameServer(mc, e) ? null : otherServer;
             boolean showCoords = config.hudShowCoords && server == null;
-            // Same resolution order the in-world marker uses: the name stored against this player in
-            // the trust list (always present for someone you trust), then the tab list, then a short
+            // Same resolution order the in-world marker uses: their name in a group of ours
+            // (always there for someone we share with), then the tab list, then a short
             // UUID so a row is never nameless.
             String name = PlayerNames.displayName(mc, e.id());
             Coords coords = null;

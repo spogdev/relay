@@ -6,7 +6,8 @@ import dev.spog.teamlocator.client.TeamLocatorClient;
 import dev.spog.teamlocator.client.TrackedPos;
 import dev.spog.teamlocator.client.WorldIdentity;
 import dev.spog.teamlocator.client.config.TeamConfig;
-import dev.spog.teamlocator.client.config.TrustEntry;
+import dev.spog.teamlocator.client.groups.Group;
+import dev.spog.teamlocator.client.groups.Groups;
 import dev.spog.teamlocator.client.path.PathTracker;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
@@ -78,12 +79,21 @@ public class HudGameTest implements FabricClientGameTest {
 
                 // A mute hides them everywhere, not only their pings: everything that draws
                 // teammates reads this list.
-                TrustEntry muted = new TrustEntry(JEB, "jeb_");
-                muted.mutePings = true;
-                TeamLocatorClient.CONFIG.global.trusted.add(muted);
+                Group crew = new Group();
+                crew.id = "hud-mute";
+                crew.name = "Crew";
+                crew.server = TeamConfig.currentRelayScope();
+                crew.owner = JEB.toString();
+                Group.Member jeb = new Group.Member();
+                jeb.id = JEB.toString();
+                jeb.name = "jeb_";
+                crew.members.add(jeb);
+                Groups.putForTest(crew, java.util.Set.of());
+                TeamLocatorClient.CONFIG.prefs(crew.id).muted = true;
                 check(ClientState.latest().stream().noneMatch(p -> p.id().equals(JEB)),
                         "a muted teammate is not shown");
-                TeamLocatorClient.CONFIG.global.trusted.remove(muted);
+                TeamLocatorClient.CONFIG.groupPrefs.remove(crew.id);
+                Groups.clearForTest();
                 check(ClientState.latest().stream().anyMatch(p -> p.id().equals(JEB)),
                         "and is back once unmuted");
             });

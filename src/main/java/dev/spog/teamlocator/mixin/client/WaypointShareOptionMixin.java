@@ -13,7 +13,7 @@ import xaero.map.mods.gui.Waypoint;
 import java.util.ArrayList;
 
 /**
- * Adds "Share to trusted" to the right-click menu of a waypoint on Xaero's World Map.
+ * Adds "Share to group" to the right-click menu of a waypoint on Xaero's World Map.
  *
  * <p>Appends to the list Xaero has already built rather than replacing it, so every stock option
  * (teleport, edit, delete) is untouched and the entry simply appears at the end. {@code @Pseudo}

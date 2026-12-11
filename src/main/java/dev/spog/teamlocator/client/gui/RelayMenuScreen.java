@@ -13,7 +13,6 @@ import dev.spog.teamlocator.TeamLocatorConstants;
 import dev.spog.teamlocator.client.RelayLang;
 import dev.spog.teamlocator.client.TeamLocatorClient;
 import dev.spog.teamlocator.client.config.TeamConfig;
-import dev.spog.teamlocator.client.config.TrustEntry;
 import dev.spog.teamlocator.client.groups.Group;
 import dev.spog.teamlocator.client.groups.Groups;
 import dev.spog.teamlocator.client.net.NameLookup;
@@ -37,7 +36,7 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
- * The Relay menu: the trust list and the player's groups, in a popup over the game.
+ * The Relay menu: the player's groups and the invites waiting for them, in a popup over the game.
  *
  * <p>Opened in game from its keybind, where the Groups tab shows the groups of the server being
  * played on, with a box to start a new one; and from the multiplayer screen, where it shows every
@@ -51,7 +50,6 @@ import java.util.UUID;
 @Environment(EnvType.CLIENT)
 public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
     public enum Tab implements SporeTab {
-        TRUST("relay.menu.tab.trust"),
         GROUPS("relay.menu.tab.groups"),
         INVITES("relay.menu.tab.invites");
 
@@ -131,7 +129,6 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
     private final TeamConfig config;
     /** Opened from the multiplayer screen: every group, under its server, and no new ones. */
     private final boolean everyServer;
-    private final TrustListPanel trust;
     private final SporeTextBox createName;
     private final SporeTextBox inviteName;
     private final SporeTextBox renameBox;
@@ -182,7 +179,6 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
         this.config = config;
         this.everyServer = everyServer;
         var font = MinecraftClient.getInstance().textRenderer;
-        trust = new TrustListPanel(config, this::setFocused);
         createName = new SporeTextBox(font, 130, RelayLang.text("relay.groups.new.hint"), v -> {
         });
         createName.setMaxLength(24);
@@ -211,7 +207,6 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
     @Override
     protected void init() {
         super.init();
-        register(trust.nameInput());
         register(createName);
         register(inviteName);
         register(renameBox);
@@ -328,7 +323,6 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
         chatArea = null;
         faceTip = null;
         switch (tab) {
-            case TRUST -> trust.draw(body);
             case INVITES -> drawInvites(body);
             case GROUPS -> {
                 Group open = settingsFor != null ? Groups.get(settingsFor) : null;
@@ -388,8 +382,8 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
         int headingTop = body.y() - body.font().fontHeight - 10;
         int width = 70;
         int top = headingTop + 4 - SporeTheme.CONTROL_H / 2;
-        TrustListPanel.drawButton(body, body.controlX(width), top, width, RelayLang.text("relay.groups.create"),
-                TrustListPanel.Tone.GO, () -> prompt(RelayLang.text("relay.groups.create.prompt"), createName,
+        MenuControls.drawButton(body, body.controlX(width), top, width, RelayLang.text("relay.groups.create"),
+                MenuControls.Tone.GO, () -> prompt(RelayLang.text("relay.groups.create.prompt"), createName,
                         RelayLang.text("relay.groups.create"), this::createGroup));
     }
 
@@ -453,7 +447,7 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
                 SporeTheme.CARD_BORDER);
         int mid = top + ROW_H / 2;
         int x = left + 6;
-        TrustListPanel.drawFace(gfx, invite.fromUuid(), x, mid - 4);
+        MenuControls.drawFace(gfx, invite.fromUuid(), x, mid - 4);
         x += FACE + 6;
 
         int acceptLeft = right - 6 - SQUARE;
@@ -462,9 +456,9 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
         boolean clickable = buttonTop >= clipTop && buttonTop + SQUARE <= clipBottom;
         // Half out of the box, a card's buttons are drawn the same but do nothing, so no click
         // lands past the box's edge.
-        drawIconButton(body, declineLeft, buttonTop, REJECT, MARK, TrustListPanel.Tone.DANGER,
+        drawIconButton(body, declineLeft, buttonTop, REJECT, MARK, MenuControls.Tone.DANGER,
                 clickable ? () -> Groups.answer(invite, false) : () -> { });
-        drawIconButton(body, acceptLeft, buttonTop, ACCEPT, MARK, TrustListPanel.Tone.GO,
+        drawIconButton(body, acceptLeft, buttonTop, ACCEPT, MARK, MenuControls.Tone.GO,
                 clickable ? () -> Groups.answer(invite, true) : () -> { });
 
         int textY = mid - 4;
@@ -482,7 +476,7 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
      * tone's text colour, or for a plain button the labels' colour, brighter under the pointer.
      */
     private static void drawIconButton(Body body, int x, int top, Identifier icon, int size,
-                                       TrustListPanel.Tone tone, Runnable run) {
+                                       MenuControls.Tone tone, Runnable run) {
         drawIconButton(body, x, top, icon, size, null, tone, run);
     }
 
@@ -506,9 +500,9 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
      * in its middle, or with {@code label} after the icon and as wide as the two need.
      */
     private static void drawIconButton(Body body, int x, int top, Identifier icon, int size, Text label,
-                                       TrustListPanel.Tone tone, Runnable run) {
+                                       MenuControls.Tone tone, Runnable run) {
         int width = iconButtonWidth(body, size, label);
-        TrustListPanel.drawButton(body, x, top, width, Text.empty(), tone, run);
+        MenuControls.drawButton(body, x, top, width, Text.empty(), tone, run);
         boolean hovered = SporeDraw.inside(body.mouseX(), body.mouseY(), x, top, width, SQUARE);
         int tint = switch (tone) {
             case GO -> ONLINE_DOT;
@@ -606,7 +600,7 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
         int zoneTop = Math.max(top, body.viewTop());
         int zoneBottom = Math.min(bottom, body.viewBottom());
         if (zoneBottom > zoneTop) {
-            body.addZone(new Zone(left, zoneTop, right, zoneBottom, TrustListPanel.clicking(() -> openChat(g)),
+            body.addZone(new Zone(left, zoneTop, right, zoneBottom, MenuControls.clicking(() -> openChat(g)),
                     StandardCursors.POINTING_HAND));
         }
 
@@ -652,7 +646,7 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
         for (int i = 0; i < shown; i++) {
             Group.Member m = members.get(i);
             UUID id = safe(m);
-            TrustListPanel.drawFace(gfx, id, x, textY);
+            MenuControls.drawFace(gfx, id, x, textY);
             boolean isOn = online.contains(id);
             if (!isOn) {
                 gfx.fill(x, faceTop, x + FACE, faceTop + FACE, OFFLINE_SHADE);
@@ -723,7 +717,7 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
         int right = body.right() - SporeTheme.CARD_PADDING;
         int top = body.y() - 4;
 
-        drawIconButton(body, left, top, BACK, COG_SIZE, TrustListPanel.Tone.PLAIN, () -> {
+        drawIconButton(body, left, top, BACK, COG_SIZE, MenuControls.Tone.PLAIN, () -> {
             finishRename(true);
             chatFor = null;
         });
@@ -744,20 +738,20 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
         }
         // The settings cog in a square button at the right, and the mute switch beside it.
         int cogLeft = right - SQUARE;
-        drawIconButton(body, cogLeft, top, COG, COG_SIZE, TrustListPanel.Tone.PLAIN, () -> {
+        drawIconButton(body, cogLeft, top, COG, COG_SIZE, MenuControls.Tone.PLAIN, () -> {
             finishRename(true);
             settingsFor = g.id;
         });
         tipFor(body, cogLeft, top, RelayLang.text("relay.groups.settings"));
         boolean muted = config.prefs(g.id).muted;
         int muteLeft = cogLeft - 4 - SQUARE;
-        drawIconButton(body, muteLeft, top, muted ? SOUND_OFF : SOUND_ON, COG_SIZE, TrustListPanel.Tone.PLAIN,
+        drawIconButton(body, muteLeft, top, muted ? SOUND_OFF : SOUND_ON, COG_SIZE, MenuControls.Tone.PLAIN,
                 () -> toggleGroupMute(g));
         tipFor(body, muteLeft, top, RelayLang.text(muted ? "relay.groups.chat.unmute" : "relay.groups.chat.mute"));
         // Inviting, for whoever the group lets: a popup asking for the player's name.
         if (owner || g.invites) {
             int inviteLeft = muteLeft - 4 - SQUARE;
-            drawIconButton(body, inviteLeft, top, INVITE, COG_SIZE, TrustListPanel.Tone.PLAIN, () -> openInvite(g));
+            drawIconButton(body, inviteLeft, top, INVITE, COG_SIZE, MenuControls.Tone.PLAIN, () -> openInvite(g));
             tipFor(body, inviteLeft, top, RelayLang.text("relay.groups.invite"));
         }
         body.advance(SporeTheme.CONTROL_H + 8);
@@ -778,8 +772,8 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
         chatBox.place(gfx, boxX, barTop + 4, boxW, body.viewTop(), body.viewBottom(), chatBox.isFocused());
         body.addZone(new Zone(boxX, barTop + 4, boxX + boxW, barTop + 4 + SporeTheme.CONTROL_H,
                 () -> setFocused(chatBox.widget()), StandardCursors.IBEAM));
-        TrustListPanel.drawButton(body, sendX, barTop + 4, sendW, RelayLang.text("relay.groups.chat.send"),
-                TrustListPanel.Tone.GO, () -> sendChat(g));
+        MenuControls.drawButton(body, sendX, barTop + 4, sendW, RelayLang.text("relay.groups.chat.send"),
+                MenuControls.Tone.GO, () -> sendChat(g));
         // No further than the page's own top padding short of the bar's foot, so the page is
         // exactly as tall as the view and never scrolls.
         body.advance(bottom - body.y() - SporeTheme.CARD_PADDING);
@@ -982,8 +976,8 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
         int color = on ? SporeTheme.TITLE_COLOR : SporeTheme.MUTED_COLOR;
         String nick = config.nicknames.get(m.id);
         return nick != null && !nick.isBlank()
-                ? TrustListPanel.drawFaceAndLabel(body.graphics(), body.font(), id, nick, x, y, color)
-                : TrustListPanel.drawFaceAndName(body.graphics(), body.font(), id, m.name, x, y, color);
+                ? MenuControls.drawFaceAndLabel(body.graphics(), body.font(), id, nick, x, y, color)
+                : MenuControls.drawFaceAndName(body.graphics(), body.font(), id, m.name, x, y, color);
     }
 
     private boolean editingNick(Group g, Group.Member m) {
@@ -1146,7 +1140,7 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
     private void drawSettings(Body body, Group g) {
         boolean owner = g.ownedBy(Groups.self());
         int top = body.y() - 4;
-        drawIconButton(body, body.x(), top, BACK, COG_SIZE, TrustListPanel.Tone.PLAIN, () -> settingsFor = null);
+        drawIconButton(body, body.x(), top, BACK, COG_SIZE, MenuControls.Tone.PLAIN, () -> settingsFor = null);
         tipFor(body, body.x(), top, RelayLang.text("relay.groups.back"));
         // The name and the server level with the middle of the back button.
         int textY = top + (SQUARE - 8) / 2;
@@ -1178,13 +1172,14 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
                 if (body.rowHovered()) {
                     body.highlightRow();
                 }
-                int end = TrustListPanel.drawFaceAndName(body.graphics(), body.font(), id, m.name, body.x(),
+                int end = MenuControls.drawFaceAndName(body.graphics(), body.font(), id, m.name, body.x(),
                         body.y(), SporeTheme.LABEL_COLOR);
                 body.graphics().drawText(body.font(), RelayLang.text("relay.groups.invited"), end + 6, body.y(),
                         SporeTheme.MUTED_COLOR, false);
                 if (owner) {
-                    TrustListPanel.drawButton(body, body.controlX(70), body.y() - 4, 70,
-                            RelayLang.text("relay.groups.invite.cancel"), true, () -> Groups.uninvite(g, id));
+                    MenuControls.drawButton(body, body.controlX(70), body.y() - 4, 70,
+                            RelayLang.text("relay.groups.invite.cancel"), MenuControls.Tone.DANGER,
+                            () -> Groups.uninvite(g, id));
                 }
                 body.advance(SporeTheme.ROW_HEIGHT);
             }
@@ -1203,23 +1198,19 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
         body.columnHeading(RelayLang.text("relay.config.column.visibility"), 1, 2);
         body.endHeadings();
         Set<UUID> online = Groups.online(g.id);
-        TeamConfig.TrustList trustList = config.activeList();
         for (Group.Member m : ordered(g, online)) {
             UUID id = safe(m);
             if (body.rowHovered()) {
                 body.highlightRow();
             }
             if (id != null && !id.equals(Groups.self())) {
-                // The trust list decides for anyone it has an entry for, so its switches stand in
-                // here, greyed: changing them is done there.
-                TrustEntry entry = trustList != null ? TeamConfig.entryIn(trustList, id) : null;
-                boolean muted = entry != null ? entry.mutePings : prefs.muted || prefs.mutedMembers.contains(m.id);
-                boolean sharing = entry != null ? !entry.hidden : g.sharing && !prefs.hiddenMembers.contains(m.id);
-                body.columnSwitch(0, 2, muted, entry == null && !prefs.muted, on -> {
+                boolean muted = prefs.muted || prefs.mutedMembers.contains(m.id);
+                boolean sharing = g.sharing && !prefs.hiddenMembers.contains(m.id);
+                body.columnSwitch(0, 2, muted, !prefs.muted, on -> {
                     flip(prefs.mutedMembers, m.id);
                     saveAndSync();
                 });
-                body.columnSwitch(1, 2, sharing, entry == null && g.sharing, on -> {
+                body.columnSwitch(1, 2, sharing, g.sharing, on -> {
                     flip(prefs.hiddenMembers, m.id);
                     saveAndSync();
                 });
@@ -1227,7 +1218,7 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
             boolean on = online.contains(id);
             int end;
             if (editingNick(g, m)) {
-                TrustListPanel.drawFace(body.graphics(), id, body.x(), body.y());
+                MenuControls.drawFace(body.graphics(), id, body.x(), body.y());
                 int boxX = body.x() + 20;
                 int boxTop = body.y() - 4;
                 nickBox.place(body.graphics(), boxX, boxTop, 130, body.viewTop(), body.viewBottom(),
@@ -1255,7 +1246,7 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
         int leaveTop = body.y() - 4;
         Text leave = RelayLang.text("relay.groups.leave");
         int leaveLeft = (body.x() + body.right() - SporeTheme.CARD_PADDING - iconButtonWidth(body, COG_SIZE, leave)) / 2;
-        drawIconButton(body, leaveLeft, leaveTop, LEAVE, COG_SIZE, leave, TrustListPanel.Tone.DANGER,
+        drawIconButton(body, leaveLeft, leaveTop, LEAVE, COG_SIZE, leave, MenuControls.Tone.DANGER,
                 () -> askToLeave(g));
         body.advance(SQUARE + 4);
     }

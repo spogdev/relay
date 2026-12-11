@@ -6,7 +6,6 @@ import dev.spog.teamlocator.client.RelayLang;
 import net.minecraft.client.gui.navigation.GuiNavigationType;
 import org.lwjgl.glfw.GLFW;
 import dev.spog.teamlocator.client.TeamLocatorClient;
-import dev.spog.teamlocator.client.config.TrustEntry;
 import dev.spog.teamlocator.client.gui.TeamLocatorConfigScreen;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
@@ -19,7 +18,6 @@ import java.io.UncheckedIOException;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.Locale;
-import java.util.UUID;
 
 /**
  * Opens the settings screen and visits every tab in a real client.
@@ -40,21 +38,6 @@ public class ConfigScreenGameTest implements FabricClientGameTest {
         if (!Selected.run(ConfigScreenGameTest.class)) {
             return;
         }
-        // Two trust entries, so the Trust tab draws rows rather than its empty-list line. One is
-        // muted and hidden and one is left at the defaults, so both switch states and the remove
-        // X are in the screenshot. Set in memory only; nothing is saved.
-        context.runOnClient(client -> {
-            var trusted = TeamLocatorClient.CONFIG.global.trusted;
-            trusted.clear();
-            TrustEntry muted = new TrustEntry(
-                    UUID.fromString("069a79f4-44e9-4726-a5be-fca90e38aaf5"), "Notch");
-            muted.mutePings = true;
-            muted.hidden = true;
-            trusted.add(muted);
-            trusted.add(new TrustEntry(
-                    UUID.fromString("853c80ef-3c37-49fd-aa49-938b674adae6"), "jeb_"));
-        });
-
         // Built on the client thread: the constructor reaches
         // MinecraftClient.getInstance() for the font its text boxes measure
         // with, which throws off it.
@@ -83,15 +66,12 @@ public class ConfigScreenGameTest implements FabricClientGameTest {
         // The pointer in the empty middle of a row, away from both label and control, so the
         // screenshot shows the whole row lighting up rather than only the part under the cursor.
         // Rows by y on the HUD tab: Position (hand-drawn), Alignment (dropdown), Grow Upward
-        // (switch); then Add Player on the Trust tab, which is hand-drawn too.
+        // (switch).
         context.runOnClient(client -> screen.openTabForTest(TeamLocatorConfigScreen.Tab.HUD));
-        int[][] hoverRows = {{89, 0}, {138, 0}, {161, 0}, {92, 1}};
-        String[] hoverNames = {"position", "alignment", "grow-upward", "add-player"};
+        int[] hoverRows = {89, 138, 161};
+        String[] hoverNames = {"position", "alignment", "grow-upward"};
         for (int i = 0; i < hoverRows.length; i++) {
-            if (hoverRows[i][1] == 1) {
-                context.runOnClient(client -> screen.openTabForTest(TeamLocatorConfigScreen.Tab.TRUST));
-            }
-            context.getInput().setCursorPos(400, hoverRows[i][0]);
+            context.getInput().setCursorPos(400, hoverRows[i]);
             context.waitTicks(5);
             context.takeScreenshot("relay-hover-" + hoverNames[i]);
         }
@@ -101,15 +81,6 @@ public class ConfigScreenGameTest implements FabricClientGameTest {
         context.getInput().setCursorPos(28, 115);
         context.waitTicks(5);
         context.takeScreenshot("relay-hover-size-label");
-        context.runOnClient(client -> screen.openTabForTest(TeamLocatorConfigScreen.Tab.TRUST));
-        // A name typed and Add pressed: the lookup's status shows left of the box, on screen.
-        context.getInput().setCursorPos(697, 92);
-        context.getInput().pressMouse(GLFW.GLFW_MOUSE_BUTTON_LEFT);
-        context.getInput().typeChars("NoSuchPlayerXyz");
-        context.getInput().setCursorPos(798, 92);
-        context.getInput().pressMouse(GLFW.GLFW_MOUSE_BUTTON_LEFT);
-        context.waitTicks(2);
-        context.takeScreenshot("relay-add-status");
 
         // The Alignment list open over the rows below it, with the pointer on the list: nothing
         // under it may light up.
@@ -159,17 +130,19 @@ public class ConfigScreenGameTest implements FabricClientGameTest {
         int[] tabbed = pixels(context.takeScreenshot("relay-reset-tabbed"), reset);
         check(!Arrays.equals(idle, tabbed), "keyboard focus still lights a button");
 
-        // Reset to Default asks first, then puts every setting back and keeps the trust list.
+        // Reset to Default asks first, then puts every setting back and keeps group preferences.
         context.runOnClient(client -> screen.askToResetForTest());
         context.waitTicks(5);
         context.takeScreenshot("relay-reset-confirm");
         context.runOnClient(client -> {
+            TeamLocatorClient.CONFIG.prefs("test-group").muted = true;
             TeamLocatorClient.CONFIG.hudScale = 1.7;
             TeamLocatorClient.CONFIG.chatPrefix = "!";
             screen.resetToDefault();
             check(TeamLocatorClient.CONFIG.hudScale == 1.0, "a setting is back to its default");
             check("#".equals(TeamLocatorClient.CONFIG.chatPrefix), "and another");
-            check(TeamLocatorClient.CONFIG.global.trusted.size() == 2, "the trust list is kept");
+            check(TeamLocatorClient.CONFIG.prefs("test-group").muted, "group preferences are kept");
+            TeamLocatorClient.CONFIG.groupPrefs.remove("test-group");
         });
         context.waitTicks(5);
 
@@ -177,9 +150,6 @@ public class ConfigScreenGameTest implements FabricClientGameTest {
         // test cannot leave a screen open for the next to trip over.
         context.setScreen(TitleScreen::new);
         context.waitForScreen(TitleScreen.class);
-        // A muted player is hidden everywhere, so leaving Notch muted would hide him from the tests
-        // that follow.
-        context.runOnClient(client -> TeamLocatorClient.CONFIG.global.trusted.clear());
     }
 
     /** The pixels a button covers in a screenshot taken at GUI scale 1. */

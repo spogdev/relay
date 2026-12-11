@@ -55,7 +55,7 @@ public final class RelayChatRouter {
         if (group != null) {
             Groups.sendChat(group, text);
         } else {
-            // No group to send to yet: trusted players get it, as before groups.
+            // No group picked yet: everyone in a group with us here gets it.
             TeamLocatorClient.RELAY.sendChat(text);
         }
         return true;

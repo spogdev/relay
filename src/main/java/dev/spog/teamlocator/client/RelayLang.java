@@ -118,9 +118,8 @@ public final class RelayLang {
      */
     private static final Map<String, String> KEYBINDS = Map.of(
             "key.category.relay.main", "Relay",
-            "key.relay.toggle_target", "Toggle Trust for Targeted Player",
-            "key.relay.open_config", "Open Relay Menu",
-            "key.relay.open_groups", "Open Trust & Groups",
+            "key.relay.open_config", "Open Config",
+            "key.relay.open_groups", "Open Menu",
             "key.relay.toggle_hud", "Toggle HUD",
             "key.relay.toggle_in_world_icons", "Toggle Player Markers",
             "key.relay.map_ping", "Ping",

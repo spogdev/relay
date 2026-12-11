@@ -3,7 +3,8 @@ package dev.spog.teamlocator.client;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.suggestion.SuggestionProvider;
 import dev.spog.teamlocator.client.config.TeamConfig;
-import dev.spog.teamlocator.client.config.TrustEntry;
+import dev.spog.teamlocator.client.groups.Group;
+import dev.spog.teamlocator.client.groups.Groups;
 import dev.spog.teamlocator.client.gui.TeamLocatorConfigScreen;
 import dev.spog.teamlocator.client.net.NameLookup;
 import net.fabricmc.api.EnvType;
@@ -15,21 +16,26 @@ import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.network.PlayerListEntry;
 import net.minecraft.command.CommandSource;
 
+import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 
 /**
  * {@code /relay}, typed in chat:
  * <ul>
- *   <li>{@code /relay trust add <player>} adds a player to the trust list in use, by name, whether
- *       or not they are online -- the same as the Add box on the Trust List tab;</li>
- *   <li>{@code /relay trust remove <player>} takes them off it;</li>
+ *   <li>{@code /relay group create <name>} starts a group on this server;</li>
+ *   <li>{@code /relay group invite <player>} invites a player, by name, whether or not they are
+ *       online, to the group on this server you can invite to;</li>
+ *   <li>{@code /relay group accept <name>} takes the invite to the group with that name;</li>
  *   <li>{@code /relay config} opens the settings.</li>
  * </ul>
  * A client command, so it never reaches the server.
  */
 @Environment(EnvType.CLIENT)
 public final class RelayCommand {
+    /** The longest group name, as the menu's Create box allows. */
+    private static final int MAX_GROUP_NAME = 24;
+
     /** Set by {@code /relay config}; the settings open on the next tick, once chat has closed. */
     private static boolean openConfig;
 
@@ -37,30 +43,34 @@ public final class RelayCommand {
     }
 
     public static void register() {
-        // Names in the tab list, for adding someone you are playing alongside.
+        // Names in the tab list, for inviting someone you are playing alongside.
         SuggestionProvider<FabricClientCommandSource> online = (ctx, builder) ->
                 CommandSource.suggestMatching(ctx.getSource().getPlayerNames(), builder);
-        // Names on the list in use, for taking someone off it.
-        SuggestionProvider<FabricClientCommandSource> trusted = (ctx, builder) -> {
-            TeamConfig.TrustList list = TeamLocatorClient.CONFIG.activeList();
-            return CommandSource.suggestMatching(list == null ? java.util.List.of()
-                    : list.trusted.stream().map(e -> e.name).filter(n -> n != null).toList(), builder);
-        };
+        // The groups this player has been invited to.
+        SuggestionProvider<FabricClientCommandSource> invited = (ctx, builder) ->
+                CommandSource.suggestMatching(Groups.invites().stream().map(Groups.Invite::name).toList(),
+                        builder);
         ClientCommandRegistrationCallback.EVENT.register((dispatcher, buildContext) ->
                 dispatcher.register(ClientCommandManager.literal("relay")
-                        .then(ClientCommandManager.literal("trust")
-                                .then(ClientCommandManager.literal("add")
+                        .then(ClientCommandManager.literal("group")
+                                .then(ClientCommandManager.literal("create")
+                                        .then(ClientCommandManager.argument("name", StringArgumentType.greedyString())
+                                                .executes(ctx -> {
+                                                    create(StringArgumentType.getString(ctx, "name"));
+                                                    return 1;
+                                                })))
+                                .then(ClientCommandManager.literal("invite")
                                         .then(ClientCommandManager.argument("player", StringArgumentType.word())
                                                 .suggests(online)
                                                 .executes(ctx -> {
-                                                    add(StringArgumentType.getString(ctx, "player"));
+                                                    invite(StringArgumentType.getString(ctx, "player"));
                                                     return 1;
                                                 })))
-                                .then(ClientCommandManager.literal("remove")
-                                        .then(ClientCommandManager.argument("player", StringArgumentType.word())
-                                                .suggests(trusted)
+                                .then(ClientCommandManager.literal("accept")
+                                        .then(ClientCommandManager.argument("name", StringArgumentType.greedyString())
+                                                .suggests(invited)
                                                 .executes(ctx -> {
-                                                    remove(StringArgumentType.getString(ctx, "player"));
+                                                    accept(StringArgumentType.getString(ctx, "name"));
                                                     return 1;
                                                 }))))
                         .then(ClientCommandManager.literal("config").executes(ctx -> {
@@ -77,65 +87,118 @@ public final class RelayCommand {
         }
     }
 
-    /**
-     * Adds {@code name} to the list in use: straight from the tab list when they are on this
-     * server, else looked up with Mojang, so an offline teammate can be added too.
-     */
-    private static void add(String name) {
-        MinecraftClient mc = MinecraftClient.getInstance();
-        if (TeamLocatorClient.CONFIG.activeList() == null) {
-            RelayChat.send(RelayLang.text("relay.command.no_list"));
+    /** Starts a group called {@code name} on the server this player is on. */
+    private static void create(String name) {
+        String trimmed = name.trim();
+        if (!connected()) {
             return;
         }
-        PlayerListEntry listed = mc.getNetworkHandler() != null
-                ? mc.getNetworkHandler().getPlayerListEntry(name) : null;
+        if (MinecraftClient.getInstance().getNetworkHandler() == null) {
+            RelayChat.send(RelayLang.text("relay.command.group.not_on_server"));
+            return;
+        }
+        if (trimmed.length() > MAX_GROUP_NAME) {
+            RelayChat.send(RelayLang.text("relay.command.group.name_too_long", MAX_GROUP_NAME));
+            return;
+        }
+        Groups.create(trimmed);
+        RelayChat.send(RelayLang.text("relay.command.group.created", RelayChat.value(trimmed)));
+    }
+
+    /**
+     * Invites {@code name} to the group on this server this player can invite to: straight from the
+     * tab list when they are on this server, else looked up with Mojang, so an offline teammate can
+     * be invited too.
+     */
+    private static void invite(String name) {
+        if (!connected()) {
+            return;
+        }
+        Group group = inviteTarget();
+        if (group == null) {
+            return;
+        }
+        MinecraftClient mc = MinecraftClient.getInstance();
+        PlayerListEntry listed = mc.getNetworkHandler() != null ? mc.getNetworkHandler().getPlayerListEntry(name) : null;
         if (listed != null) {
-            add(listed.getProfile().id(), listed.getProfile().name());
+            invite(group, listed.getProfile().id(), listed.getProfile().name());
             return;
         }
         NameLookup.resolve(name).whenComplete((resolved, error) -> mc.execute(() -> {
             if (error != null || resolved == null) {
                 RelayChat.send(RelayLang.text("relay.config.lookup_failed", RelayChat.value(name)));
             } else {
-                add(resolved.id(), resolved.name());
+                invite(group, resolved.id(), resolved.name());
             }
         }));
     }
 
-    private static void add(UUID id, String name) {
-        TeamConfig.TrustList list = TeamLocatorClient.CONFIG.activeList();
-        if (list == null) {
-            RelayChat.send(RelayLang.text("relay.command.no_list"));
-            return;
-        }
-        if (list.trusted.stream().anyMatch(e -> id.toString().equals(e.uuid))) {
-            RelayChat.send(RelayLang.text("relay.command.already_trusted", RelayChat.value(name)));
-            return;
-        }
-        list.trusted.add(new TrustEntry(id, name));
-        TeamLocatorClient.CONFIG.save();
-        TeamLocatorClient.syncToServer();
-        RelayChat.send(RelayLang.text("relay.toggle_target.added", RelayChat.value(name)));
+    private static void invite(Group group, UUID id, String name) {
+        Groups.invite(group, id, name);
+        RelayChat.send(RelayLang.text("relay.command.group.invited", RelayChat.value(name),
+                RelayChat.value(group.name)));
     }
 
-    /** Takes {@code name} off the list in use, matched on the name stored with them. */
-    private static void remove(String name) {
-        TeamConfig.TrustList list = TeamLocatorClient.CONFIG.activeList();
-        if (list == null) {
-            RelayChat.send(RelayLang.text("relay.command.no_list"));
+    /**
+     * The group an invite goes to: the only group on this server this player can invite to, or,
+     * when there are several, the one the chat prefix sends to. Null, having said why, when
+     * neither picks one.
+     */
+    private static Group inviteTarget() {
+        UUID self = Groups.self();
+        List<Group> open = Groups.here().stream().filter(g -> g.ownedBy(self) || g.invites).toList();
+        if (open.isEmpty()) {
+            RelayChat.send(RelayLang.text("relay.command.group.none_here"));
+            return null;
+        }
+        if (open.size() == 1) {
+            return open.get(0);
+        }
+        TeamConfig config = TeamLocatorClient.CONFIG;
+        String chatting = config.defaultGroupChat == TeamConfig.DefaultGroupChat.LAST_RECEIVED
+                ? config.lastGroupReceived : config.lastGroupSent;
+        for (Group g : open) {
+            if (g.id.equals(chatting)) {
+                return g;
+            }
+        }
+        RelayChat.send(RelayLang.text("relay.command.group.which"));
+        return null;
+    }
+
+    /**
+     * Takes the invite to the group called {@code name}, ignoring case: one to a group on this
+     * server first, should two groups share the name.
+     */
+    private static void accept(String name) {
+        if (!connected()) {
             return;
         }
-        String wanted = name.toLowerCase(Locale.ROOT);
-        TrustEntry match = list.trusted.stream()
-                .filter(e -> e.name != null && e.name.toLowerCase(Locale.ROOT).equals(wanted))
-                .findFirst().orElse(null);
+        String wanted = name.trim().toLowerCase(Locale.ROOT);
+        String here = TeamConfig.currentRelayScope();
+        Groups.Invite match = null;
+        for (Groups.Invite invite : Groups.invites()) {
+            if (invite.name() == null || !invite.name().toLowerCase(Locale.ROOT).equals(wanted)) {
+                continue;
+            }
+            if (match == null || (here != null && here.equals(invite.server()))) {
+                match = invite;
+            }
+        }
         if (match == null) {
-            RelayChat.send(RelayLang.text("relay.command.not_trusted", RelayChat.value(name)));
+            RelayChat.send(RelayLang.text("relay.command.group.no_invite", RelayChat.value(name.trim())));
             return;
         }
-        list.trusted.remove(match);
-        TeamLocatorClient.CONFIG.save();
-        TeamLocatorClient.syncToServer();
-        RelayChat.send(RelayLang.text("relay.toggle_target.removed", RelayChat.value(match.name)));
+        Groups.answer(match, true);
+        RelayChat.send(RelayLang.text("relay.command.group.accepted", RelayChat.value(match.name())));
+    }
+
+    /** Whether the relay is there to send to, saying so when it is not. */
+    private static boolean connected() {
+        if (TeamLocatorClient.RELAY.isReady()) {
+            return true;
+        }
+        RelayChat.send(RelayLang.text("relay.command.not_connected"));
+        return false;
     }
 }

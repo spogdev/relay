@@ -259,6 +259,23 @@ public class GroupsGameTest implements FabricClientGameTest {
             check(found, "the multiplayer screen has a Groups button");
         });
         context.takeScreenshot("relay-groups-multiplayer-button");
+        // Clicked and closed again, the button must not stay lit as if still focused.
+        ButtonWidget groups = context.computeOnClient(client -> multiplayer.children().stream()
+                .filter(ButtonWidget.class::isInstance).map(ButtonWidget.class::cast)
+                .filter(b -> b.getMessage().getString().equals("Groups")).findFirst().orElseThrow());
+        double scale = context.computeOnClient(client -> client.getWindow().getScaleFactor());
+        context.getInput().setCursorPos((groups.getX() + 5) * scale, (groups.getY() + 5) * scale);
+        context.waitTicks(2);
+        context.getInput().pressMouse(GLFW.GLFW_MOUSE_BUTTON_LEFT);
+        context.waitTicks(3);
+        context.runOnClient(client -> check(client.currentScreen instanceof RelayMenuScreen,
+                "the Groups button opens the menu"));
+        context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
+        context.getInput().setCursorPos(0, 0);
+        context.waitTicks(3);
+        context.runOnClient(client -> check(client.currentScreen == multiplayer && !groups.isFocused()
+                        && !groups.isSelected(),
+                "the Groups button is not left highlighted after the menu closes"));
         context.runOnClient(client -> TeamLocatorClient.CONFIG.groupsButtonPosition = TeamConfig.ButtonCorner.BOTTOM_LEFT);
         MultiplayerScreen moved = context.computeOnClient(client -> new MultiplayerScreen(new TitleScreen()));
         context.setScreen(() -> moved);

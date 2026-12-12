@@ -40,6 +40,11 @@ public final class MultiplayerGroupsButton {
             var widgets = Screens.getButtons(screen);
             if (current != null && widgets.contains(current)) {
                 current.setPosition(x, y);
+                // Also fired on the way back from the menu. The click left the button focused, and a focused button
+                // draws highlighted, so drop that focus.
+                if (screen.getFocused() == current) {
+                    screen.setFocused(null);
+                }
                 return;
             }
             // Vanilla's own button, so it looks like the rest of the screen's.

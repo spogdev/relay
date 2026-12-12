@@ -222,7 +222,7 @@
   "relay.groups.chat.empty": "No messages yet",
   "relay.config.tab.groups": "Groups",
   "relay.config.section.invites": "Invites",
-  "relay.config.invites_from": "Only Receive Invites From",
+  "relay.config.invites_from": "Receive Invites From",
   "relay.config.invites_from.desc": "Who can invite you to their groups; anyone else's invites are declined",
   "relay.config.invites_from.everyone": "Everyone",
   "relay.config.invites_from.mutual": "Players on mutual servers",

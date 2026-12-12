@@ -1,5 +1,6 @@
 package dev.spog.teamlocator.test;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import dev.spog.teamlocator.client.TeamLocatorClient;
 import dev.spog.teamlocator.client.config.TeamConfig;
 import dev.spog.teamlocator.client.groups.Group;
@@ -258,6 +259,23 @@ public class GroupsGameTest implements FabricClientGameTest {
             check(found, "the multiplayer screen has a Groups button");
         });
         context.takeScreenshot("relay-groups-multiplayer-button");
+        // Clicked and closed again, the button must not stay lit as if still focused.
+        Button groups = context.computeOnClient(client -> multiplayer.children().stream()
+                .filter(Button.class::isInstance).map(Button.class::cast)
+                .filter(b -> b.getMessage().getString().equals("Groups")).findFirst().orElseThrow());
+        double scale = context.computeOnClient(client -> client.getWindow().getGuiScale());
+        context.getInput().setCursorPos((groups.getX() + 5) * scale, (groups.getY() + 5) * scale);
+        context.waitTicks(2);
+        context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
+        context.waitTicks(3);
+        context.runOnClient(client -> check(client.screen instanceof RelayMenuScreen,
+                "the Groups button opens the menu"));
+        context.getInput().pressKey(InputConstants.KEY_ESCAPE);
+        context.getInput().setCursorPos(0, 0);
+        context.waitTicks(3);
+        context.runOnClient(client -> check(client.screen == multiplayer && !groups.isFocused()
+                        && !groups.isHoveredOrFocused(),
+                "the Groups button is not left highlighted after the menu closes"));
         context.runOnClient(client -> TeamLocatorClient.CONFIG.groupsButtonPosition = TeamConfig.ButtonCorner.BOTTOM_LEFT);
         JoinMultiplayerScreen moved = context.computeOnClient(client -> new JoinMultiplayerScreen(new TitleScreen()));
         context.setScreen(() -> moved);

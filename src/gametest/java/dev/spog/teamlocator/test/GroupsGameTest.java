@@ -1,6 +1,7 @@
 package dev.spog.teamlocator.test;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import dev.spog.teamlocator.client.Mentions;
 import dev.spog.teamlocator.client.TeamLocatorClient;
 import dev.spog.teamlocator.client.config.TeamConfig;
 import dev.spog.teamlocator.client.groups.Group;
@@ -241,6 +242,47 @@ public class GroupsGameTest implements FabricClientGameTest {
                 context.takeScreenshot("relay-groups-invites");
 
                 context.setScreen(() -> null);
+                context.waitTicks(1);
+
+                // @name: blue, a ping for the player it names, and Mentions Only forwards just those.
+                context.runOnClient(client -> {
+                    UUID self = client.getUser().getProfileId();
+                    String me = client.getUser().getName();
+                    Groups.putForTest(group("m5", "Mention Test", TeamConfig.currentRelayScope(), "Test Server",
+                            NOTCH, false, member(self, me), member(NOTCH, "Notch")), Set.of(self, NOTCH));
+                    var config = TeamLocatorClient.CONFIG;
+                    int pings = Mentions.pingsForTest();
+                    config.chatForwarding = TeamConfig.ChatForwarding.ENABLED;
+                    Groups.receiveForTest(Groups.get("m5"), NOTCH, "Notch", "plain hello all");
+                    Groups.receiveForTest(Groups.get("m5"), NOTCH, "Notch", "@" + me.toUpperCase() + " look here");
+                    check(Mentions.pingsForTest() == pings + 1, "a message that @s this player pings once");
+                    check(chatHas("plain hello all"), "Enabled forwards every message");
+                    config.chatForwarding = TeamConfig.ChatForwarding.MENTIONS_ONLY;
+                    Groups.receiveForTest(Groups.get("m5"), NOTCH, "Notch", "unmentioned line");
+                    Groups.receiveForTest(Groups.get("m5"), NOTCH, "Notch", "hey @" + me + " over here");
+                    check(!chatHas("unmentioned line") && chatHas("over here"),
+                            "Mentions Only forwards just the messages that @ this player");
+                    Groups.receiveForTest(Groups.get("m5"), self, me, "talking about @" + me);
+                    check(Mentions.pingsForTest() == pings + 2, "only others' mentions ping, got "
+                            + (Mentions.pingsForTest() - pings));
+                    config.chatForwarding = TeamConfig.ChatForwarding.DISABLED;
+                    Groups.receiveForTest(Groups.get("m5"), NOTCH, "Notch", "silent @" + me);
+                    check(!chatHas("silent @") && Mentions.pingsForTest() == pings + 2,
+                            "Disabled forwards nothing and so pings nothing");
+                    config.chatForwarding = TeamConfig.ChatForwarding.ENABLED;
+                    var blue = Mentions.styled("hi @Notch and a@b.c", net.minecraft.network.chat.Style.EMPTY);
+                    java.util.List<String> blueParts = new ArrayList<>();
+                    blue.visit((style, part) -> {
+                        if (style.getColor() != null) {
+                            blueParts.add(part);
+                        }
+                        return java.util.Optional.empty();
+                    }, net.minecraft.network.chat.Style.EMPTY);
+                    check(blueParts.equals(java.util.List.of("@Notch")),
+                            "only the @name is coloured, not an email address; got " + blueParts);
+                });
+                context.waitTicks(2);
+                context.takeScreenshot("relay-groups-mentions");
             }
         }
 
@@ -308,6 +350,29 @@ public class GroupsGameTest implements FabricClientGameTest {
         context.takeScreenshot("relay-groups-every-server");
         context.runOnClient(client -> Groups.clearForTest());
         context.setScreen(() -> null);
+    }
+
+    /** Whether a line in the chat HUD contains {@code text}. */
+    private static boolean chatHas(String text) {
+        try {
+            Object chat = net.minecraft.client.Minecraft.getInstance().gui.hud.getChat();
+            for (var field : chat.getClass().getDeclaredFields()) {
+                if (!java.util.List.class.isAssignableFrom(field.getType())) {
+                    continue;
+                }
+                field.setAccessible(true);
+                for (Object line : (java.util.List<?>) field.get(chat)) {
+                    var content = line.getClass().getMethod("content");
+                    if (content.invoke(line) instanceof net.minecraft.network.chat.Component c
+                            && c.getString().contains(text)) {
+                        return true;
+                    }
+                }
+            }
+        } catch (ReflectiveOperationException e) {
+            throw new RuntimeException(e);
+        }
+        return false;
     }
 
     private static Group group(String id, String name, String server, String label, UUID owner,

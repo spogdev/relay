@@ -50,7 +50,10 @@ public final class RelayChatMessages {
         RelayChat.send(prefix
                 .append(Component.literal(" <" + PlayerNames.displayName(mc, sender) + "> ")
                         .withStyle(PREFIX_COLOR))
-                .append(Component.literal(text).withStyle(BODY_COLOR)));
+                .append(Mentions.styled(text, Style.EMPTY.withColor(BODY_COLOR))));
+        if (!sender.equals(mc.getUser().getProfileId()) && Mentions.mentionsMe(text)) {
+            Mentions.ping();
+        }
     }
 
     /**
@@ -60,7 +63,7 @@ public final class RelayChatMessages {
     public static void showGroup(String group, String sender, String text) {
         RelayChat.send(Component.literal("[" + group + "]").withStyle(PREFIX_COLOR)
                 .append(Component.literal(" <" + sender + "> ").withStyle(PREFIX_COLOR))
-                .append(Component.literal(text).withStyle(BODY_COLOR)));
+                .append(Mentions.styled(text, Style.EMPTY.withColor(BODY_COLOR))));
     }
 
     /** Show a line about the group, as {@code [<group>] <player> joined the group}. */

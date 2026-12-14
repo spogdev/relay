@@ -6,6 +6,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.reflect.TypeToken;
 import dev.spog.teamlocator.TeamLocatorConstants;
 import dev.spog.teamlocator.client.PingPalette;
+import dev.spog.teamlocator.client.Mentions;
 import dev.spog.teamlocator.client.RelayChatMessages;
 import dev.spog.teamlocator.client.RelayLang;
 import dev.spog.teamlocator.client.RelayToasts;
@@ -309,15 +310,27 @@ public final class Groups {
             lines.subList(0, lines.size() - CHAT_KEPT).clear();
         }
         TeamConfig config = TeamLocatorClient.CONFIG;
+        if (muted(g, line.from())) {
+            return;
+        }
+        boolean mention = line.message() && !line.from().equals(self()) && Mentions.mentionsMe(line.text());
+        boolean reading = dev.spog.teamlocator.client.gui.RelayMenuScreen.showingChat(g.id);
         // Not into the game's chat as well while the player is reading the group's own.
-        if (config.groupChatForwarding && !muted(g, line.from())
-                && !dev.spog.teamlocator.client.gui.RelayMenuScreen.showingChat(g.id)) {
+        boolean forward = !reading && switch (config.chatForwarding) {
+            case ENABLED -> true;
+            case DISABLED -> false;
+            case MENTIONS_ONLY -> mention;
+        };
+        if (forward) {
             String who = config.displayName(String.valueOf(line.from()), line.name());
             if (line.message()) {
                 RelayChatMessages.showGroup(g.name, who, line.text());
             } else {
                 RelayChatMessages.showGroupEvent(g.name, who, systemText(line.kind()));
             }
+        }
+        if (mention && (forward || reading)) {
+            Mentions.ping();
         }
     }
 
@@ -609,6 +622,11 @@ public final class Groups {
     /** For tests: a chat message as if the relay had sent it. */
     public static void chatForTest(Group g, UUID from, String name, String text) {
         eventForTest(g, from, name, text, null);
+    }
+
+    /** For tests: a chat message arriving from the relay, forwarded and pinged as a real one is. */
+    public static void receiveForTest(Group g, UUID from, String name, String text) {
+        addChat(g, new ChatLine(-1, from, name, text, System.currentTimeMillis(), null, null));
     }
 
     /** For tests: a line the relay wrote, of this kind, about {@code from}. */

@@ -129,8 +129,12 @@ public class TeamConfig {
      * with this player here, over plain relay chat.
      */
     public DefaultGroupChat defaultGroupChat = DefaultGroupChat.LAST_SENT;
-    /** Whether group messages are also shown in Minecraft chat, not only in the Groups menu. */
-    public boolean groupChatForwarding = true;
+    /** Which group messages are also shown in Minecraft chat, not only in the Groups menu. */
+    public enum ChatForwarding { ENABLED, DISABLED, MENTIONS_ONLY }
+
+    public ChatForwarding chatForwarding = ChatForwarding.ENABLED;
+    /** The on/off setting {@link #chatForwarding} replaced, read once from an older config and then dropped. */
+    public Boolean groupChatForwarding;
     /** The group ids {@link #defaultGroupChat} picks from; kept up to date as messages go by. */
     public String lastGroupSent;
     public String lastGroupReceived;
@@ -466,6 +470,11 @@ public class TeamConfig {
         if (pathPearls == null) pathPearls = PathPearls.AUTO;
         if (defaultGroupChat == null) defaultGroupChat = DefaultGroupChat.LAST_SENT;
         if (invitesFrom == null) invitesFrom = InvitesFrom.EVERYONE;
+        if (groupChatForwarding != null) {
+            chatForwarding = groupChatForwarding ? ChatForwarding.ENABLED : ChatForwarding.DISABLED;
+            groupChatForwarding = null;
+        }
+        if (chatForwarding == null) chatForwarding = ChatForwarding.ENABLED;
         if (knownServers == null) knownServers = new HashSet<>();
         if (serverAddresses == null) serverAddresses = new java.util.HashMap<>();
         if (groupsButtonPosition == null) groupsButtonPosition = ButtonCorner.TOP_RIGHT;

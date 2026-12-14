@@ -87,6 +87,7 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
     private final SporeDropdown<TeamConfig.PathPearls> pathPearls;
     private final SporeDropdown<TeamConfig.DefaultGroupChat> defaultGroupChat;
     private final SporeDropdown<TeamConfig.InvitesFrom> invitesFrom;
+    private final SporeDropdown<TeamConfig.ChatForwarding> chatForwarding;
     private final SporeDropdown<TeamConfig.ButtonCorner> buttonCorner;
 
     private final SporeTextBox chatPrefixInput;
@@ -130,6 +131,10 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
         });
         buttonCorner = new SporeDropdown<>(value -> {
             config.groupsButtonPosition = value;
+            config.save();
+        });
+        chatForwarding = new SporeDropdown<>(value -> {
+            config.chatForwarding = value;
             config.save();
         });
         invitesFrom = new SporeDropdown<>(value -> {
@@ -390,11 +395,16 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
     /** Group chat in Minecraft chat, and who may invite this player. */
     private void drawGroups(Body body) {
         body.section(RelayLang.text("relay.config.section.chat"));
-        body.toggle(RelayLang.text("relay.config.group_chat_forwarding"), config.groupChatForwarding,
-                RelayLang.text("relay.config.group_chat_forwarding.desc"), on -> {
-                    config.groupChatForwarding = on;
-                    config.save();
-                });
+        chatForwarding.setEntries(List.of(
+                new SporeDropdown.Entry<>(TeamConfig.ChatForwarding.ENABLED,
+                        RelayLang.text("relay.config.group_chat_forwarding.enabled").getString()),
+                new SporeDropdown.Entry<>(TeamConfig.ChatForwarding.DISABLED,
+                        RelayLang.text("relay.config.group_chat_forwarding.disabled").getString()),
+                new SporeDropdown.Entry<>(TeamConfig.ChatForwarding.MENTIONS_ONLY,
+                        RelayLang.text("relay.config.group_chat_forwarding.mentions").getString(), null,
+                        RelayLang.text("relay.config.group_chat_forwarding.mentions.desc").getString())));
+        body.dropdown(RelayLang.text("relay.config.group_chat_forwarding"), chatForwarding, config.chatForwarding,
+                RelayLang.text("relay.config.group_chat_forwarding.desc"));
 
         body.section(RelayLang.text("relay.config.section.invites"));
         invitesFrom.setEntries(List.of(

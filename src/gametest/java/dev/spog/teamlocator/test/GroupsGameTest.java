@@ -270,7 +270,15 @@ public class GroupsGameTest implements FabricClientGameTest {
                     check(!chatHas("silent @") && Mentions.pingsForTest() == pings + 2,
                             "Disabled forwards nothing and so pings nothing");
                     config.chatForwarding = TeamConfig.ChatForwarding.ENABLED;
-                    var blue = Mentions.styled("hi @Notch and a@b.c", net.minecraft.network.chat.Style.EMPTY);
+                    dev.spog.teamlocator.client.RelayChatMessages.show(client, UUID.randomUUID(), "outsider @" + me,
+                            java.util.List.of());
+                    check(Mentions.pingsForTest() == pings + 2, "relay chat from someone in no group with this "
+                            + "player does not ping");
+                    dev.spog.teamlocator.client.RelayChatMessages.show(client, NOTCH, "member @" + me,
+                            java.util.List.of());
+                    check(Mentions.pingsForTest() == pings + 3, "relay chat from a group member pings");
+                    var blue = Mentions.styled("hi @Notch, @Herobrine and a@b.c",
+                            net.minecraft.network.chat.Style.EMPTY, Mentions.names(Groups.get("m5")));
                     java.util.List<String> blueParts = new ArrayList<>();
                     blue.visit((style, part) -> {
                         if (style.getColor() != null) {
@@ -279,7 +287,7 @@ public class GroupsGameTest implements FabricClientGameTest {
                         return java.util.Optional.empty();
                     }, net.minecraft.network.chat.Style.EMPTY);
                     check(blueParts.equals(java.util.List.of("@Notch")),
-                            "only the @name is coloured, not an email address; got " + blueParts);
+                            "only a member's @name is coloured, not an outsider's or an email address; got " + blueParts);
                 });
                 context.waitTicks(2);
                 context.takeScreenshot("relay-groups-mentions");

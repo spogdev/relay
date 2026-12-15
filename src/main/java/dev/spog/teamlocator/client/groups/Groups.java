@@ -324,7 +324,7 @@ public final class Groups {
         if (forward) {
             String who = config.displayName(String.valueOf(line.from()), line.name());
             if (line.message()) {
-                RelayChatMessages.showGroup(g.name, who, line.text());
+                RelayChatMessages.showGroup(g, who, line.text());
             } else {
                 RelayChatMessages.showGroupEvent(g.name, who, systemText(line.kind()));
             }

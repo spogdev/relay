@@ -806,7 +806,8 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
             text = line.message()
                     ? ((net.minecraft.text.MutableText) text).append(
                             dev.spog.teamlocator.client.Mentions.styled("  " + line.text(),
-                                    net.minecraft.text.Style.EMPTY.withColor(SporeTheme.LABEL_COLOR)))
+                                    net.minecraft.text.Style.EMPTY.withColor(SporeTheme.LABEL_COLOR),
+                                    dev.spog.teamlocator.client.Mentions.names(g)))
                     : ((net.minecraft.text.MutableText) text).append(
                             Text.literal(" " + Groups.systemText(line.kind())).withColor(SporeTheme.MUTED_COLOR));
             List<net.minecraft.text.OrderedText> split = font.wrapLines(text, wrap);

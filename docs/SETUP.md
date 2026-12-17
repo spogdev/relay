@@ -40,9 +40,9 @@ Do this before renting anything, so you know the mod and relay work.
    each other when theirs match, so it is the first thing to compare if they cannot.
 
 5. **Test with a friend** (they do steps 3–4 pointing at `ws://YOUR-PC-IP:8080`, which needs a port
-   forward — or just wait for the VPS). Add each other in the trust list (the player must be on the
-   same server, visible in tab), keep **Share My Coordinates: ON**, and their row should appear on
-   your HUD. Press **R** (rebindable in vanilla Controls) to flash red on their HUD.
+   forward — or just wait for the VPS). Put yourselves in a group (`/relay group create <name>`,
+   then `/relay group invite <player>`, and they run `/relay group accept <name>`), keep
+   **Share My Coordinates: ON**, and their row should appear on your HUD.
 
 ---
 
@@ -185,16 +185,18 @@ Each person on the team does this (including you):
 
 3. **Join the same Minecraft server** as your teammates.
 
-4. **Trust each other:** Mod Menu → TeamLocator → pick your list with **Active List**
-   (Global = applies on every server; This Server = just this one), type a teammate's name in
-   **Add Player** and click Add (they must be on the server, visible in tab). **Trust is
-   one-directional** — you see people who trusted *you*, so everyone adds everyone.
+4. **Make a group:** one player opens the Groups menu (the **Open Menu** keybind, or the Groups
+   button on the multiplayer screen) and makes a group, or runs `/relay group create <name>`. They
+   invite the others from the group's chat or with `/relay group invite <player>`, and each of
+   them accepts from the menu's Invites tab or with `/relay group accept <name>`. A group belongs
+   to the server it was made on, and everyone in it shares with everyone else there.
 
-5. **Play.** Trusted teammates' faces + coordinates appear on your HUD (dimension shows only when
-   they're in a different one). Press **R** when you're attacked — your row flashes red on their
-   HUDs. Adjust the HUD position with the two sliders; hide yourself from one player with their
-   row's Visible/Hidden toggle, or from everyone with **Share My Coordinates: OFF**. Add ping
-   spammers to the **Block List**.
+   Trust lists (Settings → Trust List) still work, but groups replace them and they may be
+   removed in a future update.
+
+5. **Play.** Your group's faces + coordinates appear on your HUD (dimension shows only when
+   they're in a different one). Move the HUD on the HUD tab; hide yourself from one member, or
+   mute them, in the group's settings, or from everyone with **Share My Coordinates: OFF**.
 
 ---
 
@@ -206,10 +208,10 @@ Each person on the team does this (including you):
 | `auth-fail: mojang did not verify this session` | Cracked/offline account, or very stale login — restart the launcher to refresh the token |
 | `Mojang joinServer failed, will retry` in game log | Transient Mojang outage — it retries automatically with backoff |
 | Teammate on HUD but frozen, then vanishes after ~10 s | They lost their relay connection; it reconnects automatically |
-| You see them, they don't see you | They haven't trusted you back (trust is one-directional), or your sharing toggle is off |
+| You see them, they don't see you | Their sharing toggle is off, or they hid themselves from you in the group's settings. (On trust lists, trust is one-directional: they have not added you back) |
 | Certificate errors on `wss://` | DNS not pointing at the VPS yet, or port 80 blocked so Let's Encrypt can't issue |
-| You see a teammate on one MC server but not another | Expected — you only see teammates on the server you are both currently on. Also check which trust list is Active: a per-server list is separate from the global one and starts out empty |
-| Both on the **same** server, mutually trusted, still invisible to each other | A bug — not expected, so report it. Scope is keyed on the connection's resolved `ip:port`, so you should share a scope however each of you typed the address. Builds before this keyed on the typed address, which split a hostname-joiner from an IP-joiner on any server using a non-default port |
+| You see a teammate on one MC server but not another | Expected — you only see teammates on the server you are both currently on, and a group only counts on the server it was made on |
+| Both on the **same** server, in the same group, still invisible to each other | A bug — not expected, so report it. Scope is keyed on the connection's resolved `ip:port`, so you should share a scope however each of you typed the address. Builds before this keyed on the typed address, which split a hostname-joiner from an IP-joiner on any server using a non-default port |
 
 **Updating the relay later:** build, then
 

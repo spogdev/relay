@@ -431,24 +431,41 @@ public class TeamConfig {
 
     // ---- persistence ----
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
-    private static final Path PATH =
-            FabricLoader.getInstance().getConfigDir().resolve(TeamLocatorConstants.MOD_ID + ".json");
+    /** Where the config is saved; looked up when needed, so the unit tests can parse one without Fabric running. */
+    private static Path path() {
+        return FabricLoader.getInstance().getConfigDir().resolve(TeamLocatorConstants.MOD_ID + ".json");
+    }
 
     public static TeamConfig load() {
         try {
-            if (Files.exists(PATH)) {
-                String json = Files.readString(PATH, StandardCharsets.UTF_8);
-                TeamConfig cfg = GSON.fromJson(json, TeamConfig.class);
+            if (Files.exists(path())) {
+                TeamConfig cfg = parse(Files.readString(path(), StandardCharsets.UTF_8));
                 if (cfg != null) {
-                    cfg.sanitize();
                     return cfg;
                 }
             }
         } catch (Exception e) {
             TeamLocatorConstants.LOGGER.error("Failed to load TeamLocator config, using defaults", e);
+            // Kept beside the new one rather than written over, so the settings and trust lists in it
+            // can still be recovered by hand.
+            try {
+                Files.copy(path(), path().resolveSibling(path().getFileName() + ".broken"),
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            } catch (IOException copy) {
+                TeamLocatorConstants.LOGGER.error("Could not keep the unreadable config", copy);
+            }
         }
         TeamConfig cfg = new TeamConfig();
         cfg.save();
+        return cfg;
+    }
+
+    /** A config from its saved JSON, older versions' included, repaired; null for an empty file. */
+    static TeamConfig parse(String json) {
+        TeamConfig cfg = GSON.fromJson(json, TeamConfig.class);
+        if (cfg != null) {
+            cfg.sanitize();
+        }
         return cfg;
     }
 
@@ -482,8 +499,8 @@ public class TeamConfig {
 
     public void save() {
         try {
-            Files.createDirectories(PATH.getParent());
-            Files.writeString(PATH, GSON.toJson(this), StandardCharsets.UTF_8);
+            Files.createDirectories(path().getParent());
+            Files.writeString(path(), GSON.toJson(this), StandardCharsets.UTF_8);
         } catch (IOException e) {
             TeamLocatorConstants.LOGGER.error("Failed to save TeamLocator config", e);
         }

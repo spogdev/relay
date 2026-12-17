@@ -22,8 +22,8 @@ import java.time.Duration;
 /**
  * Says when a newer Relay is out, once a launch, the first time the multiplayer menu opens.
  *
- * <p>Asks Modrinth for Relay's versions built for this Minecraft version and for Fabric, and compares
- * the newest with the one running. Only those builds count, so a release for another Minecraft
+ * <p>Asks Modrinth for Relay's versions built for this Minecraft version and for Fabric, and counts
+ * those newer than the one running. Only those builds count, so a release for another Minecraft
  * version never claims an update this player cannot install. Any failure -- offline, Modrinth down,
  * a version it cannot read -- shows nothing.
  */
@@ -69,9 +69,9 @@ public final class UpdateChecker {
             if (response.statusCode() != 200) {
                 return;
             }
-            String latest = newest(GSON.fromJson(response.body(), JsonArray.class));
-            if (latest != null && compare(release(latest), release(current)) > 0) {
-                RelayToasts.updateAvailable(release(latest), release(current));
+            int behind = behind(GSON.fromJson(response.body(), JsonArray.class), current);
+            if (behind > 0) {
+                RelayToasts.updateAvailable(behind);
             }
         }).exceptionally(e -> {
             TeamLocatorConstants.LOGGER.debug("Update check failed: {}", e.toString());
@@ -79,16 +79,16 @@ public final class UpdateChecker {
         });
     }
 
-    /** The highest version number among Modrinth's answers, or null if there are none. */
-    static String newest(JsonArray versions) {
-        String best = null;
+    /** How many releases among Modrinth's answers are newer than {@code current}, each counted once. */
+    static int behind(JsonArray versions, String current) {
+        java.util.Set<String> newer = new java.util.HashSet<>();
         for (JsonElement el : versions) {
-            String number = el.getAsJsonObject().get("version_number").getAsString();
-            if (best == null || compare(release(number), release(best)) > 0) {
-                best = number;
+            String number = release(el.getAsJsonObject().get("version_number").getAsString());
+            if (compare(number, release(current)) > 0) {
+                newer.add(number);
             }
         }
-        return best;
+        return newer.size();
     }
 
     /** {@code 0.5.0+26.3} as {@code 0.5.0}: the Minecraft version after the {@code +} is not ours. */

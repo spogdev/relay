@@ -28,10 +28,12 @@ class UpdateCheckerTest {
     }
 
     @Test
-    void picksTheNewestOfModrinthsAnswers() {
+    void countsTheReleasesNewerThanThisOne() {
         JsonArray versions = new Gson().fromJson("""
                 [{"version_number": "0.4.0+26.3"}, {"version_number": "0.5.1+26.3"},
-                 {"version_number": "0.5.0+26.3"}]""", JsonArray.class);
-        assertEquals("0.5.1+26.3", UpdateChecker.newest(versions));
+                 {"version_number": "0.5.0+26.3"}, {"version_number": "0.6.0+26.3"},
+                 {"version_number": "0.6.0+26.3.1"}]""", JsonArray.class);
+        assertEquals(2, UpdateChecker.behind(versions, "0.5.0+26.3"));
+        assertEquals(0, UpdateChecker.behind(versions, "0.6.0+26.3"));
     }
 }

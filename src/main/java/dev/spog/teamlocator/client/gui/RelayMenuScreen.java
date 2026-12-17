@@ -13,6 +13,7 @@ import dev.spog.teamlocator.TeamLocatorConstants;
 import dev.spog.teamlocator.client.RelayLang;
 import dev.spog.teamlocator.client.TeamLocatorClient;
 import dev.spog.teamlocator.client.config.TeamConfig;
+import dev.spog.teamlocator.client.config.TrustEntry;
 import dev.spog.teamlocator.client.groups.Group;
 import dev.spog.teamlocator.client.groups.Groups;
 import dev.spog.teamlocator.client.net.NameLookup;
@@ -254,6 +255,11 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
     /** Shows a group's chat, for the client gametest. */
     public void openChatForTest(String group) {
         openChat(Groups.get(group));
+    }
+
+    /** The tab showing, for the client gametest. */
+    public Tab tabForTest() {
+        return activeTab();
     }
 
     /** The group whose chat is showing, or null, for the client gametest. */
@@ -1200,19 +1206,23 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
         body.columnHeading(RelayLang.text("relay.config.column.visibility"), 1, 2);
         body.endHeadings();
         Set<UUID> online = Groups.online(g.id);
+        TeamConfig.TrustList trustList = config.activeList();
         for (Group.Member m : ordered(g, online)) {
             UUID id = safe(m);
             if (body.rowHovered()) {
                 body.highlightRow();
             }
             if (id != null && !id.equals(Groups.self())) {
-                boolean muted = prefs.muted || prefs.mutedMembers.contains(m.id);
-                boolean sharing = g.sharing && !prefs.hiddenMembers.contains(m.id);
-                body.columnSwitch(0, 2, muted, !prefs.muted, on -> {
+                // The trust list decides for anyone it has an entry for, so its switches stand in
+                // here, greyed: changing them is done there.
+                TrustEntry entry = trustList != null ? TeamConfig.entryIn(trustList, id) : null;
+                boolean muted = entry != null ? entry.mutePings : prefs.muted || prefs.mutedMembers.contains(m.id);
+                boolean sharing = entry != null ? !entry.hidden : g.sharing && !prefs.hiddenMembers.contains(m.id);
+                body.columnSwitch(0, 2, muted, entry == null && !prefs.muted, on -> {
                     flip(prefs.mutedMembers, m.id);
                     saveAndSync();
                 });
-                body.columnSwitch(1, 2, sharing, g.sharing, on -> {
+                body.columnSwitch(1, 2, sharing, entry == null && g.sharing, on -> {
                     flip(prefs.hiddenMembers, m.id);
                     saveAndSync();
                 });

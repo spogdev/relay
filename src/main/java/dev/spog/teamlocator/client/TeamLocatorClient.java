@@ -125,6 +125,9 @@ public class TeamLocatorClient implements ClientModInitializer {
             PingState.reset();
             // A new connection means the relay holds no armor for us; re-send on the next tick.
             ARMOR_REPORTER.reset();
+            // Restore this server's remembered active list before connecting, so the very first
+            // trust push already carries the right set.
+            CONFIG.onScopeChanged();
             CONFIG.rememberServer(TeamConfig.currentRelayScope(),
                     client.getCurrentServerEntry() != null ? client.getCurrentServerEntry().address : null);
             // Vanilla just called Mojang's joinServer to enter this world, and authlib shares one
@@ -179,6 +182,12 @@ public class TeamLocatorClient implements ClientModInitializer {
         TestPlayers.clear();
         ClientState.reset();
         PingState.reset();
+        // Leaving a server: the server list is unreachable at the menu, so fall back to GLOBAL
+        // without touching serverModes — the next join restores that server's own choice. Done
+        // explicitly rather than via onScopeChanged() because getCurrentServer() may still be
+        // populated at this point, which would re-pin the departed server's mode.
+        CONFIG.activeMode = TeamConfig.Mode.GLOBAL;
+        CONFIG.save();
         // Back to the "menu" scope, not a full disconnect. Named outright: the departed server's
         // connection can still be readable here, and currentRelayScope() would then file us
         // under that server again, keeping us "on" it for as long as we sit in the menu.

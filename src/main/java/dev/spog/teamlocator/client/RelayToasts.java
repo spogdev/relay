@@ -76,10 +76,10 @@ public final class RelayToasts {
     }
 
     /** A newer Relay is out for this Minecraft version; see {@link UpdateChecker}. */
-    public static void updateAvailable(String latest, String current) {
+    public static void updateAvailable(int behind) {
         show(Kind.UPDATE_AVAILABLE, UPDATE_TOAST, SporeTheme.ACCENT,
-                RelayLang.text("relay.update.title", latest),
-                RelayLang.text("relay.update.detail", current));
+                RelayLang.text("relay.update.title"),
+                RelayLang.text(behind == 1 ? "relay.update.detail.one" : "relay.update.detail", behind));
     }
 
     /** Someone invited this player to a group; answered from the Groups tab. */

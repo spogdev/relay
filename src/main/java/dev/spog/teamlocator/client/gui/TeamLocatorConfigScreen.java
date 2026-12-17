@@ -16,6 +16,7 @@ import dev.spog.teamlocator.client.TeamLocatorClient;
 import dev.spog.teamlocator.client.compat.xaero.XaeroCompat;
 import dev.spog.teamlocator.client.config.TeamConfig;
 import dev.spog.teamlocator.client.groups.Groups;
+import dev.spog.teamlocator.client.config.TrustEntry;
 import dev.spog.teamlocator.client.net.NameLookup;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
@@ -61,7 +62,8 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
         HUD("relay.config.tab.hud"),
         PINGS("relay.config.tab.pings"),
         TOASTS("relay.config.tab.toasts"),
-        INTEGRATIONS("relay.config.tab.integrations");
+        INTEGRATIONS("relay.config.tab.integrations"),
+        TRUST("relay.config.tab.trust");
 
         private final String key;
 
@@ -90,6 +92,7 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
     private final SporeDropdown<TeamConfig.ChatForwarding> chatForwarding;
     private final SporeDropdown<TeamConfig.ButtonCorner> buttonCorner;
 
+    private final TrustListPanel trust;
     private final SporeTextBox chatPrefixInput;
     private final SporeTextBox primaryColorInput;
     private final SporeTextBox secondaryColorInput;
@@ -151,6 +154,8 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
         chatPrefixInput.setMaxLength(1);
         chatPrefixInput.setValue(config.chatPrefix);
 
+        trust = new TrustListPanel(config, this::setFocused);
+
         primaryColorInput = colorBox(font, config.hudPrimaryColor,
                 "relay.config.hud_primary_color", value -> {
                     config.hudPrimaryColor = value;
@@ -175,6 +180,7 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
     protected void init() {
         super.init();
         register(chatPrefixInput);
+        register(trust.nameInput());
         register(primaryColorInput);
         register(secondaryColorInput);
     }
@@ -203,7 +209,7 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
     }
 
     /**
-     * Reset to Default, once confirmed: every setting goes back to its default and group preferences
+     * Reset to Default, once confirmed: every setting goes back to its default and the trust lists
      * stay. The screen is rebuilt on the same tab, since its text boxes hold the old values.
      */
     @Override
@@ -213,6 +219,11 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
     }
 
     /** Presses Reset to Default, for the tests, which screenshot the question it asks. */
+    public int[] trustLinkForTest() {
+        return trust.linkBounds;
+    }
+
+    /** For the client gametest. */
     public void askToResetForTest() {
         onFooterButton();
     }
@@ -237,6 +248,7 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
             case PINGS -> drawPings(body);
             case TOASTS -> drawToasts(body);
             case INTEGRATIONS -> drawIntegrations(body);
+            case TRUST -> trust.draw(body);
         }
     }
 
@@ -694,6 +706,8 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
                     config.save();
                 });
     }
+
+    // --------------------------------------------------------------- Trust
 
     // ------------------------------------------------------------- helpers
 

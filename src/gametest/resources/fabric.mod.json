@@ -14,6 +14,7 @@
       "dev.spog.teamlocator.test.ConfigScreenGameTest",
       "dev.spog.teamlocator.test.HudGameTest",
       "dev.spog.teamlocator.test.PingWheelGameTest",
+      "dev.spog.teamlocator.test.TrustListGameTest",
       "dev.spog.teamlocator.test.PathFindingGameTest",
       "dev.spog.teamlocator.test.TestPlayerGameTest",
       "dev.spog.teamlocator.test.GroupsGameTest",

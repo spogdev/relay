@@ -3,8 +3,6 @@ package dev.spog.teamlocator.client.config;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import dev.spog.teamlocator.TeamLocatorConstants;
-import dev.spog.teamlocator.client.groups.Group;
-import dev.spog.teamlocator.client.groups.Groups;
 import dev.spog.spore.ui.widget.SporeSlider;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
@@ -14,16 +12,22 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
 
 /**
- * Client-side persistent config: the share toggle, group preferences, HUD and every other setting. Serialized to {@code config/relay.json} via Gson. All mutation
+ * Client-side persistent config: the global and per-server trust lists, active-list selection,
+ * share toggle, and HUD position. Serialized to {@code config/relay.json} via Gson. All mutation
  * goes through this instance; call {@link #save()} after changes.
  */
 public class TeamConfig {
+    public enum Mode { SERVER, GLOBAL }
+
+
     /**
      * Horizontal alignment of each HUD row (head + text as a unit) within the widest row.
      * {@link #TABLE} is different in kind: instead of shifting whole rows, it lays the coordinate
@@ -62,17 +66,47 @@ public class TeamConfig {
      */
     public enum PathPearls { AUTO, ON, OFF }
 
+    /** A named trust list (a set of entries). */
+    public static class TrustList {
+        public List<TrustEntry> trusted = new ArrayList<>();
+
+        /** Updates the name saved for this player, returning whether it changed. */
+        public boolean rename(UUID id, String name) {
+            boolean changed = false;
+            for (TrustEntry e : trusted) {
+                try {
+                    if (e.uuid().equals(id) && !name.equals(e.name)) {
+                        e.name = name;
+                        changed = true;
+                    }
+                } catch (RuntimeException ignored) {
+                    // corrupt uuid string in config; skip
+                }
+            }
+            return changed;
+        }
+    }
+
     // ---- persisted fields (Gson) ----
+    /**
+     * The active-list choice for the current scope. Kept as a live field rather than read from
+     * {@link #serverModes} on every access so the menu and singleplayer still have a mode, and so
+     * an older config's single choice carries forward. {@link #onScopeChanged()} swaps it to the
+     * joined server's remembered choice.
+     */
+    public Mode activeMode = Mode.GLOBAL;
+    /** Remembered active-list choice per server key, so rejoining a server restores its mode. */
+    public java.util.Map<String, Mode> serverModes = new java.util.HashMap<>();
     public boolean globalShareEnabled = true;
     /**
-     * Share our equipped armor and its durability with our groups. On by default — it only
+     * Share our equipped armor and its durability with trusted players. On by default — it only
      * ever reaches players already trusted with our position (the relay gates armor behind the
      * position-sharing set), so the default matches what a team installing the mod expects to just
      * work. Independent of {@link #globalShareEnabled}.
      */
     public boolean shareArmor = true;
     /**
-     * Share our current health with our groups. On by default, matching armor: it only reaches
+     * Share our current health with trusted players. On by default, matching armor: it only reaches
      * players already trusted with our position (the relay gates it behind the position-sharing
      * set), so a team installing the mod gets it working without hunting for a switch. Turning it
      * off stops it being sent at all, rather than merely hiding it locally.
@@ -114,7 +148,7 @@ public class TeamConfig {
      */
     public boolean chatEnabled = true;
     /**
-     * Typing this character at the start of a message routes it to a group over the relay
+     * Typing this character at the start of a message routes it to trusted players over the relay
      * instead of the Minecraft server. A single character, so it is quick to type and unlikely to
      * collide with normal speech at the start of a line.
      */
@@ -125,8 +159,8 @@ public class TeamConfig {
 
     /**
      * Which group a message typed with {@link #chatPrefix} goes to: the one last written to in the
-     * Groups menu, or the one last heard from. With no such group it goes to everyone in a group
-     * with this player here, over plain relay chat.
+     * Groups menu, or the one last heard from. With no such group it goes to trusted players over
+     * plain relay chat, as before groups.
      */
     public DefaultGroupChat defaultGroupChat = DefaultGroupChat.LAST_SENT;
     /** Which group messages are also shown in Minecraft chat, not only in the Groups menu. */
@@ -355,15 +389,8 @@ public class TeamConfig {
      * two ever draws — see {@code TeammateIconRenderer} and {@code PlayerTrackerMinimapElementRendererMixin}.
      */
     public boolean useXaeroInWorldIcons = false;
-    /**
-     * The trust lists and which one each server used, from before groups replaced them. Nothing
-     * reads them any more: they are kept exactly as saved, so a player's old lists are not thrown
-     * away. Null, and so left out of the file, for anyone who never had one.
-     */
-    public com.google.gson.JsonElement global;
-    public com.google.gson.JsonElement servers;
-    public com.google.gson.JsonElement activeMode;
-    public com.google.gson.JsonElement serverModes;
+    public TrustList global = new TrustList();
+    public java.util.Map<String, TrustList> servers = new java.util.HashMap<>();
 
     /**
      * This player's own settings for each group they are in, by group id: whether the whole group
@@ -404,35 +431,52 @@ public class TeamConfig {
 
     // ---- persistence ----
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
-    private static final Path PATH =
-            FabricLoader.getInstance().getConfigDir().resolve(TeamLocatorConstants.MOD_ID + ".json");
+    /** Where the config is saved; looked up when needed, so the unit tests can parse one without Fabric running. */
+    private static Path path() {
+        return FabricLoader.getInstance().getConfigDir().resolve(TeamLocatorConstants.MOD_ID + ".json");
+    }
 
     public static TeamConfig load() {
         try {
-            if (Files.exists(PATH)) {
-                String json = Files.readString(PATH, StandardCharsets.UTF_8);
-                TeamConfig cfg = GSON.fromJson(json, TeamConfig.class);
+            if (Files.exists(path())) {
+                TeamConfig cfg = parse(Files.readString(path(), StandardCharsets.UTF_8));
                 if (cfg != null) {
-                    cfg.sanitize();
                     return cfg;
                 }
             }
         } catch (Exception e) {
             TeamLocatorConstants.LOGGER.error("Failed to load TeamLocator config, using defaults", e);
+            // Kept beside the new one rather than written over, so the settings and trust lists in it
+            // can still be recovered by hand.
+            try {
+                Files.copy(path(), path().resolveSibling(path().getFileName() + ".broken"),
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            } catch (IOException copy) {
+                TeamLocatorConstants.LOGGER.error("Could not keep the unreadable config", copy);
+            }
         }
         TeamConfig cfg = new TeamConfig();
         cfg.save();
         return cfg;
     }
 
-    /** What {@link #resetSettings} leaves alone: group preferences, the old trust lists, and server memory. */
+    /** A config from its saved JSON, older versions' included, repaired; null for an empty file. */
+    static TeamConfig parse(String json) {
+        TeamConfig cfg = GSON.fromJson(json, TeamConfig.class);
+        if (cfg != null) {
+            cfg.sanitize();
+        }
+        return cfg;
+    }
+
+    /** What {@link #resetSettings} leaves alone: the trust lists, and which one is in use. */
     private static final java.util.Set<String> KEPT_ON_RESET =
             java.util.Set.of("global", "servers", "serverModes", "activeMode", "groupPrefs", "nicknames",
                     "lastGroupSent", "lastGroupReceived", "knownServers",
                     "serverAddresses");
 
     /**
-     * Every setting back to its default, keeping group preferences and the old trust lists. Copies each saved field from a
+     * Every setting back to its default, keeping the trust lists. Copies each saved field from a
      * fresh config, so a setting added later is reset with no change here. The caller saves.
      */
     public void resetSettings() {
@@ -455,8 +499,8 @@ public class TeamConfig {
 
     public void save() {
         try {
-            Files.createDirectories(PATH.getParent());
-            Files.writeString(PATH, GSON.toJson(this), StandardCharsets.UTF_8);
+            Files.createDirectories(path().getParent());
+            Files.writeString(path(), GSON.toJson(this), StandardCharsets.UTF_8);
         } catch (IOException e) {
             TeamLocatorConstants.LOGGER.error("Failed to save TeamLocator config", e);
         }
@@ -464,8 +508,11 @@ public class TeamConfig {
 
     /** Repair nulls that a partial/older JSON file may leave after deserialization. */
     private void sanitize() {
+        if (activeMode == null) activeMode = Mode.GLOBAL;
+        if (serverModes == null) serverModes = new java.util.HashMap<>();
         if (groupPrefs == null) groupPrefs = new java.util.HashMap<>();
         if (nicknames == null) nicknames = new java.util.HashMap<>();
+        serverModes.values().removeIf(java.util.Objects::isNull);
         if (pathFindingMode == null) pathFindingMode = PathFindingMode.KEYBIND;
         if (pathPearls == null) pathPearls = PathPearls.AUTO;
         if (defaultGroupChat == null) defaultGroupChat = DefaultGroupChat.LAST_SENT;
@@ -525,9 +572,35 @@ public class TeamConfig {
                 || Character.isWhitespace(chatPrefix.charAt(0))) {
             chatPrefix = "#";
         }
+        if (global == null) global = new TrustList();
+        if (global.trusted == null) global.trusted = new ArrayList<>();
+        if (servers == null) servers = new java.util.HashMap<>();
+        servers.values().forEach(l -> {
+            if (l.trusted == null) l.trusted = new ArrayList<>();
+        });
     }
 
     // ---- server-address keying ----
+
+    /**
+     * The key this client saves the current server's trust list and active-list choice under, or
+     * {@code null} at the menu. Singleplayer/LAN maps to {@code "singleplayer"}.
+     *
+     * <p>Keyed on the address the player typed, normalized, not on the IP it resolved to. The IP is
+     * right for the relay's routing scope (see {@link #currentRelayScope()}) but wrong for storage:
+     * many networks hand out a different IP from a pool on every connection -- one address showed up
+     * as ninety-odd keys in a single config -- so a list saved under the IP was lost on the next
+     * session. What the player typed is the one thing that stays the same between their sessions.
+     * Falls back to the resolved peer when there is no typed address to use.
+     */
+    public static String currentServerKey() {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.isLocalServer()) {
+            return "singleplayer";
+        }
+        String typed = typedServerKey(mc);
+        return typed != null ? typed : resolvedServerKey(mc);
+    }
 
     /**
      * The scope the relay files this client under, or {@code null} at the menu. Singleplayer/LAN
@@ -585,6 +658,93 @@ public class TeamConfig {
         return inet.getAddress().getHostAddress().toLowerCase(Locale.ROOT) + ":" + inet.getPort();
     }
 
+    /**
+     * Switch {@link #activeMode} to the joined server's remembered choice. Called on join (and on
+     * disconnect, where the scope has no memory and GLOBAL is the only usable mode — the server
+     * list is unreachable at the menu). A server we have never seen keeps the current mode, so the
+     * first join after picking a mode inherits it rather than snapping back to GLOBAL.
+     *
+     * @return true if the mode actually changed, meaning callers should re-push trust to the relay
+     */
+    public boolean onScopeChanged() {
+        String key = currentServerKey();
+        Mode previous = activeMode;
+        if (key == null) {
+            activeMode = Mode.GLOBAL; // at the menu: no server list exists to be active
+        } else {
+            adoptResolvedKey(key);
+            activeMode = serverModes.getOrDefault(key, activeMode);
+            // Remember the inherited choice so this server is pinned from now on.
+            serverModes.put(key, activeMode);
+        }
+        save();
+        return activeMode != previous;
+    }
+
+    /**
+     * Carries a server's list and active-list choice over from the resolved-IP key earlier versions
+     * saved them under to {@code key}, the typed address they are saved under now -- once, the first
+     * time this server is joined, and only while nothing is saved under {@code key} yet.
+     *
+     * <p>Copied, not moved: two typed addresses can share one IP, and each should start from the
+     * same list rather than the first one joined taking it. A network that rotates IPs only has its
+     * list under the IP it happened to resolve to in that session, so this finds the old list when
+     * the IP still matches and starts empty when it does not -- which is no worse than before.
+     */
+    private void adoptResolvedKey(String key) {
+        String legacy = resolvedServerKey(Minecraft.getInstance());
+        if (legacy == null || legacy.equals(key)) {
+            return;
+        }
+        TrustList old = servers.get(legacy);
+        if (old != null && !servers.containsKey(key)) {
+            TrustList copy = new TrustList();
+            for (TrustEntry e : old.trusted) {
+                TrustEntry c = new TrustEntry();
+                c.uuid = e.uuid;
+                c.name = e.name;
+                c.hidden = e.hidden;
+                c.mutePings = e.mutePings;
+                copy.trusted.add(c);
+            }
+            servers.put(key, copy);
+        }
+        Mode oldMode = serverModes.get(legacy);
+        if (oldMode != null && !serverModes.containsKey(key)) {
+            serverModes.put(key, oldMode);
+        }
+    }
+
+    /**
+     * The player picked an active list: use it, remember it for this server so the next join
+     * restores it, and save. The caller pushes the new sharing set to the relay.
+     */
+    public void chooseActiveMode(Mode mode) {
+        activeMode = mode;
+        rememberActiveMode();
+        save();
+    }
+
+    /** Record the user's active-list choice for the current server, if we are on one. */
+    public void rememberActiveMode() {
+        String key = currentServerKey();
+        if (key != null) {
+            serverModes.put(key, activeMode);
+        }
+    }
+
+    /** The trust list backing the current active mode, creating the per-server list on demand. */
+    public TrustList activeList() {
+        if (activeMode == Mode.GLOBAL) {
+            return global;
+        }
+        String key = currentServerKey();
+        if (key == null) {
+            return null; // not connected: the server list is unavailable
+        }
+        return servers.computeIfAbsent(key, k -> new TrustList());
+    }
+
     // ---- HUD color helpers ----
 
     /** True for a "#RRGGBB" hex string. */
@@ -607,15 +767,22 @@ public class TeamConfig {
     // ---- derived sets used by networking ----
 
     /**
-     * Who this player shares their position with: every member of a group on this server that
-     * shares, less anyone they have hidden -- or no one while sharing is switched off.
+     * The effective outbound trust set uploaded to the server: the UUIDs of everyone in the active
+     * list who is not hidden — or an empty set when sharing is disabled or no active list exists.
      */
     public Set<UUID> effectiveSharingSet() {
         Set<UUID> out = new HashSet<>();
-        if (!globalShareEnabled) {
+        TrustList list = activeList();
+        if (!globalShareEnabled || list == null) {
             return out;
         }
-        membersHere().forEach((id, how) -> {
+        for (TrustEntry e : list.trusted) {
+            if (!e.hidden) {
+                out.add(e.uuid());
+            }
+        }
+        // Group members this list has no entry for: their groups decide.
+        inheritedHere().forEach((id, how) -> {
             if (how.sharing()) {
                 out.add(id);
             }
@@ -624,54 +791,108 @@ public class TeamConfig {
     }
 
     /**
-     * How the groups on this server treat one member: muted only when every group they share with
-     * us mutes them, and shared with when any one of those groups shares with them.
+     * How the groups on this server treat one member the trust list has no entry for: the first
+     * of those groups, for showing where they came from; whether they are muted, which takes
+     * every group they share with us muting them; and whether we share with them, which takes any
+     * one of those groups doing so.
      */
-    public record Membership(boolean muted, boolean sharing) {
+    public record Inherited(dev.spog.teamlocator.client.groups.Group group, String name,
+                            boolean muted, boolean sharing) {
     }
 
-    /** Every member of a group on this server other than this player. Empty at the menu. */
-    public java.util.Map<UUID, Membership> membersHere() {
-        java.util.Map<UUID, Membership> out = new java.util.LinkedHashMap<>();
-        UUID self = Groups.self();
-        for (Group g : Groups.here()) {
+    /**
+     * Every member of a group on this server, other than this player, who has no entry in the
+     * selected trust list -- an entry there decides for them instead -- with how their groups
+     * treat them. Empty at the menu.
+     */
+    public java.util.Map<UUID, Inherited> inheritedHere() {
+        java.util.Map<UUID, Inherited> out = new java.util.LinkedHashMap<>();
+        UUID self = dev.spog.teamlocator.client.groups.Groups.self();
+        TrustList list = activeList();
+        for (var g : dev.spog.teamlocator.client.groups.Groups.here()) {
             GroupPrefs prefs = prefs(g.id);
-            for (Group.Member m : g.members) {
+            for (var m : g.members) {
                 UUID id;
                 try {
                     id = m.uuid();
                 } catch (RuntimeException e) {
                     continue;
                 }
-                if (id.equals(self)) {
+                if (id.equals(self) || (list != null && entryIn(list, id) != null)) {
                     continue;
                 }
                 boolean muted = prefs.muted || prefs.mutedMembers.contains(m.id);
                 boolean sharing = g.sharing && !prefs.hiddenMembers.contains(m.id);
-                Membership before = out.get(id);
-                out.put(id, before == null ? new Membership(muted, sharing)
-                        : new Membership(before.muted() && muted, before.sharing() || sharing));
+                Inherited before = out.get(id);
+                out.put(id, before == null ? new Inherited(g, m.name, muted, sharing)
+                        : new Inherited(before.group(), before.name(), before.muted() && muted,
+                                before.sharing() || sharing));
+            }
+        }
+        return out;
+    }
+
+    /** This player's entry in {@code list}, or null. */
+    public static TrustEntry entryIn(TrustList list, UUID id) {
+        for (TrustEntry e : list.trusted) {
+            try {
+                if (e.uuid().equals(id)) {
+                    return e;
+                }
+            } catch (RuntimeException ignored) {
+                // a corrupt uuid in the config; not them
+            }
+        }
+        return null;
+    }
+
+    /**
+     * The mutual-trust set uploaded to the relay (sent as {@code alertsWith}, its name from when it
+     * carried help alerts): everyone on the global list plus the active list, hidden entries
+     * included ({@code hidden} withholds coordinates, not this), and independent of the share
+     * toggle. Map pings and relay chat need it both ways round.
+     */
+    public Set<UUID> alertTrustSet() {
+        Set<UUID> out = new HashSet<>();
+        for (TrustEntry e : global.trusted) {
+            out.add(e.uuid());
+        }
+        TrustList list = activeList();
+        if (list != null && list != global) {
+            for (TrustEntry e : list.trusted) {
+                out.add(e.uuid());
+            }
+        }
+        // Everyone in a group on this server trusts everyone else in it, both ways.
+        UUID self = dev.spog.teamlocator.client.groups.Groups.self();
+        for (var g : dev.spog.teamlocator.client.groups.Groups.here()) {
+            for (var m : g.members) {
+                try {
+                    UUID id = m.uuid();
+                    if (!id.equals(self)) {
+                        out.add(id);
+                    }
+                } catch (RuntimeException ignored) {
+                    // not a uuid; skip
+                }
             }
         }
         return out;
     }
 
     /**
-     * Who map pings and relay chat may pass between, sent as {@code alertsWith} (its name from when
-     * it carried help alerts): everyone in a group with this player on this server, both ways round,
-     * hidden or not -- hiding withholds coordinates, not this -- and whatever the share switch says.
-     */
-    public Set<UUID> alertTrustSet() {
-        return new HashSet<>(membersHere().keySet());
-    }
-
-    /**
      * Players muted here: hidden from the HUD, markers, routes and maps, and their pings, chat and
-     * waypoints dropped. A member is muted when every group they share with us mutes them.
+     * waypoints dropped. Only the selected list's mutes count, as only its sharing settings do -- a
+     * mute in the global list does not follow you onto a server whose own list is selected, or
+     * the other way round. The global list stands in when there is no server list to select, at
+     * the menu.
      */
     public Set<UUID> mutedPingSet() {
         Set<UUID> out = new HashSet<>();
-        membersHere().forEach((id, how) -> {
+        TrustList list = activeList();
+        collectMuted(list != null ? list : global, out);
+        // A muted group mutes its members, but not one the trust list has an entry for.
+        inheritedHere().forEach((id, how) -> {
             if (how.muted()) {
                 out.add(id);
             }
@@ -679,20 +900,61 @@ public class TeamConfig {
         return out;
     }
 
+    private static void collectMuted(TrustList list, Set<UUID> out) {
+        for (TrustEntry e : list.trusted) {
+            if (e.mutePings) {
+                out.add(e.uuid());
+            }
+        }
+    }
+
     /**
-     * A player's name from any group they are in, on any server: for cross-server ping toasts,
-     * where the sender is not in our tab list. Null if no group of ours has them.
+     * Best-effort display name for a player, from the cached name on any trust-list entry (global
+     * first, then every per-server list), then from any group of ours they are in. Used for
+     * cross-server ping toasts, where the sender is not in our tab list. Null if we know no name.
      */
     public String nameFor(UUID id) {
-        for (Group g : Groups.all()) {
-            for (Group.Member m : g.members) {
-                try {
-                    if (m.uuid().equals(id) && m.name != null && !m.name.isBlank()) {
-                        return m.name;
-                    }
-                } catch (RuntimeException ignored) {
-                    // not a uuid; not them
+        String fromGlobal = nameIn(global, id);
+        if (fromGlobal != null) {
+            return fromGlobal;
+        }
+        for (TrustList list : servers.values()) {
+            String name = nameIn(list, id);
+            if (name != null) {
+                return name;
+            }
+        }
+        for (dev.spog.teamlocator.client.groups.Group g : dev.spog.teamlocator.client.groups.Groups.all()) {
+            for (dev.spog.teamlocator.client.groups.Group.Member m : g.members) {
+                if (id.toString().equals(m.id) && m.name != null && !m.name.isBlank()) {
+                    return m.name;
                 }
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Updates the name saved for this player on every trust list they are on. The caller saves.
+     *
+     * @return whether any name changed
+     */
+    public boolean rename(UUID id, String name) {
+        boolean changed = global.rename(id, name);
+        for (TrustList list : servers.values()) {
+            changed |= list.rename(id, name);
+        }
+        return changed;
+    }
+
+    private static String nameIn(TrustList list, UUID id) {
+        for (TrustEntry e : list.trusted) {
+            try {
+                if (e.uuid().equals(id) && e.name != null && !e.name.isBlank()) {
+                    return e.name;
+                }
+            } catch (RuntimeException ignored) {
+                // corrupt uuid string in config; skip
             }
         }
         return null;

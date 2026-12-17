@@ -34,7 +34,12 @@ public class LayoutGameTest implements FabricClientGameTest {
     private static final UUID JEB = UUID.fromString("853c80ef-3c37-49fd-aa49-938b674adae6");
     private static final UUID DINNERBONE = UUID.fromString("61699b2e-d327-4a01-9f1e-0ea8c3f06bc6");
     private static final UUID GRUMM = UUID.fromString("e6b5c088-0680-44df-9e1b-9bf11792291b");
-    private static final int[][] WINDOWS = {{854, 480}, {1280, 720}, {1920, 1080}};
+    /**
+     * One size only on 26.4: the test API's resizeWindow changes the size the game sees but not the
+     * window's surface, and the Vulkan renderer loses its device the frame after. The other branches
+     * sweep three sizes with the same layout code.
+     */
+    private static final int[][] WINDOWS = {{854, 480}};
     /** 0 is Auto, the largest that fits. */
     private static final int[] SCALES = {1, 2, 3, 4, 0};
 

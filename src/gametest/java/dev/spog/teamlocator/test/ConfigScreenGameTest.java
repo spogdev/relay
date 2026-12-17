@@ -6,6 +6,7 @@ import dev.spog.teamlocator.client.RelayLang;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.InputType;
 import dev.spog.teamlocator.client.TeamLocatorClient;
+import dev.spog.teamlocator.client.gui.RelayMenuScreen;
 import dev.spog.teamlocator.client.gui.TeamLocatorConfigScreen;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
@@ -62,6 +63,25 @@ public class ConfigScreenGameTest implements FabricClientGameTest {
             context.waitTicks(5);
             context.takeScreenshot("relay-" + tab.name().toLowerCase(Locale.ROOT));
         }
+
+        // The Trust List tab's notice: its "groups" opens the Groups menu, and Escape comes back.
+        context.runOnClient(client -> screen.openTabForTest(TeamLocatorConfigScreen.Tab.TRUST));
+        context.waitTicks(3);
+        int[] link = context.computeOnClient(client -> screen.trustLinkForTest());
+        check(link != null, "the Trust List tab shows the notice with its groups link");
+        context.getInput().setCursorPos((link[0] + link[2]) / 2.0, (link[1] + link[3]) / 2.0);
+        context.waitTicks(2);
+        context.takeScreenshot("relay-trust-notice-hover");
+        context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
+        context.waitTicks(3);
+        context.runOnClient(client -> check(client.screen instanceof RelayMenuScreen menu
+                        && menu.tabForTest() == RelayMenuScreen.Tab.GROUPS,
+                "the notice's groups link opens the Groups menu"));
+        context.takeScreenshot("relay-trust-notice-groups");
+        context.getInput().pressKey(InputConstants.KEY_ESCAPE);
+        context.waitTicks(3);
+        context.runOnClient(client -> check(client.screen == screen, "Escape goes back to the settings"));
+        context.getInput().setCursorPos(0, 0);
 
         // The pointer in the empty middle of a row, away from both label and control, so the
         // screenshot shows the whole row lighting up rather than only the part under the cursor.

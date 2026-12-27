@@ -121,6 +121,7 @@ public class TeamLocatorClient implements ClientModInitializer {
             connectRelay();
         });
         ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> client.execute(() -> {
+            Skins.joinedServer();
             ClientState.reset();
             PingState.reset();
             // A new connection means the relay holds no armor for us; re-send on the next tick.
@@ -146,6 +147,7 @@ public class TeamLocatorClient implements ClientModInitializer {
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             RelayCommand.tick(client);
+            SeenPlayers.tick(client);
             tickPingKey(client);
             EscapeTunnels.tick(client);
             while (configKey.wasPressed()) {

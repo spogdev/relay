@@ -300,10 +300,11 @@ public final class TeammateIconRenderer implements HudElement {
         //    on the left, the distance (when enabled) on the right. Only shown while looked at.
         if (looked) {
             drawSideLabel(mc, graphics, PlayerNames.displayName(mc, teammate.id()),
-                    faceX - BORDER, screenY, fade, faceSize, true);
+                    faceX - BORDER, screenY, fade, faceSize, true,
+                    dev.spog.teamlocator.client.groups.Groups.ownsOneHere(teammate.id()));
             if (TeamLocatorClient.CONFIG.playerMarkerShowDistance) {
                 drawSideLabel(mc, graphics, Math.round(distance) + "m",
-                        faceX + faceSize + BORDER, screenY, fade, faceSize, false);
+                        faceX + faceSize + BORDER, screenY, fade, faceSize, false, false);
             }
         }
 
@@ -371,17 +372,18 @@ public final class TeammateIconRenderer implements HudElement {
      * One hover label: a translucent-black plate clear of the icon and vertically centred on it, with
      * the text on top — the Xaero-style popup shown only while the icon is looked at. {@code toLeft}
      * places it off the marker's left edge (the name) or its right (the distance); {@code anchorX} is
-     * the corresponding icon edge in screen pixels.
+     * the corresponding icon edge in screen pixels. A group's {@code owner} has a crown before the name.
      */
     private static void drawSideLabel(MinecraftClient mc, DrawContext graphics, String text,
                                       int anchorX, int centreY, int alpha, int faceSize,
-                                      boolean toLeft) {
+                                      boolean toLeft, boolean owner) {
         TextRenderer font = mc.textRenderer;
         float scale = Math.max(NAME_SCALE_MIN, faceSize * NAME_SCALE_PER_PIXEL);
         // Asymmetric padding: wider on the side facing the icon. That offset is what moves the TEXT
         // away from the marker, and the plate is widened by the same amount so it still reaches back
         // to touch the icon — rather than the whole label detaching and floating off.
-        int plateW = font.getWidth(text) + NAME_PAD_INNER + NAME_PAD_OUTER;
+        int crown = owner ? dev.spog.teamlocator.client.gui.OwnerIcon.SPACE : 0;
+        int plateW = crown + font.getWidth(text) + NAME_PAD_INNER + NAME_PAD_OUTER;
         int plateH = font.fontHeight;
 
         // CLAMPED TO THE MARKER. The pose is translated to the marker's edge in UNSCALED pixels and
@@ -404,7 +406,10 @@ public final class TeammateIconRenderer implements HudElement {
         // Inset by the inner padding measured from whichever plate edge faces the icon, so the text
         // sits away from the marker on both sides.
         int textX = toLeft ? left + NAME_PAD_OUTER : left + NAME_PAD_INNER;
-        graphics.drawText(font, text, textX, top, (alpha << 24) | 0xFFFFFF, false);
+        if (owner) {
+            dev.spog.teamlocator.client.gui.OwnerIcon.draw(graphics, textX, top, alpha);
+        }
+        graphics.drawText(font, text, textX + crown, top, (alpha << 24) | 0xFFFFFF, false);
         graphics.getMatrices().popMatrix();
     }
 

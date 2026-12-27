@@ -1,6 +1,7 @@
 package dev.spog.teamlocator.client.compat.xaero;
 
 import dev.spog.teamlocator.client.RelayChat;
+import dev.spog.teamlocator.client.RelayChatMessages;
 import dev.spog.teamlocator.client.TeamLocatorClient;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
@@ -47,8 +48,8 @@ public final class WaypointShareOption extends RightClickOption {
 
         TeamLocatorClient.RELAY.shareWaypoint(
                 name, waypoint.getX(), waypoint.getY(), waypoint.getZ(), dimension);
-        RelayChat.send(Component.literal("Shared waypoint: ")
-                .withStyle(ChatFormatting.GREEN)
-                .append(Component.literal(name).withStyle(ChatFormatting.WHITE)));
+        // The relay does not send a share back to its sharer, so their line is written here.
+        RelayChatMessages.showWaypoint(mc.getUser().getProfileId(),
+                name, waypoint.getX(), waypoint.getY(), waypoint.getZ(), dimension);
     }
 }

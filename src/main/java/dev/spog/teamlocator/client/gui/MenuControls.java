@@ -86,7 +86,7 @@ final class MenuControls {
      * from the tab list, which is current, over the stored one, which was right when it was saved.
      */
     static int drawFaceAndName(GuiGraphicsExtractor graphics, Font font, UUID id, String stored, int x, int y,
-                               int color) {
+                               int color, boolean owner) {
         String name = stored != null ? stored : (id != null ? id.toString().substring(0, 8) : "?");
         Minecraft mc = Minecraft.getInstance();
         if (id != null && mc.getConnection() != null) {
@@ -95,15 +95,23 @@ final class MenuControls {
                 name = info.getProfile().name();
             }
         }
-        return drawFaceAndLabel(graphics, font, id, name, x, y, color);
+        return drawFaceAndLabel(graphics, font, id, name, x, y, color, owner);
     }
 
-    /** A player's face with {@code label} beside it as given -- a nickname, say. Returns its end. */
+    /**
+     * A player's face with {@code label} beside it as given -- a nickname, say -- and a crown
+     * between them for a group's {@code owner}. Returns its end.
+     */
     static int drawFaceAndLabel(GuiGraphicsExtractor graphics, Font font, UUID id, String label, int x, int y,
-                                int color) {
+                                int color, boolean owner) {
         drawFace(graphics, id, x, y);
-        graphics.text(font, Component.literal(label), x + 20, y, color, false);
-        return x + 20 + font.width(label);
+        int nameX = x + 20;
+        if (owner) {
+            OwnerIcon.draw(graphics, nameX, y);
+            nameX += OwnerIcon.SPACE;
+        }
+        graphics.text(font, Component.literal(label), nameX, y, color, false);
+        return nameX + font.width(label);
     }
 
     /** A player's face, centred on a switch row's centre line, y + 3.5. */

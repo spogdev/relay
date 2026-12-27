@@ -11,6 +11,7 @@ import dev.spog.teamlocator.client.RelayLang;
 import dev.spog.teamlocator.client.TeamLocatorClient;
 import dev.spog.teamlocator.client.config.TeamConfig;
 import dev.spog.teamlocator.client.config.TrustEntry;
+import dev.spog.teamlocator.client.groups.Groups;
 import dev.spog.teamlocator.client.net.NameLookup;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
@@ -159,7 +160,7 @@ public final class TrustListPanel {
                 TeamLocatorClient.syncToServer();
             });
 
-            drawFaceAndName(body, safeUuid(entry), entry.name, null);
+            drawFaceAndName(body, safeUuid(entry), entry.name, null, Groups.ownsOneHere(safeUuid(entry)));
             body.advance(SporeTheme.ROW_HEIGHT);
         }
 
@@ -171,7 +172,7 @@ public final class TrustListPanel {
             // groups had them, with that one switch changed.
             body.columnSwitch(0, 2, how.muted(), true, on -> adopt(id, how, on, !how.sharing()));
             body.columnSwitch(1, 2, how.sharing(), true, on -> adopt(id, how, how.muted(), !on));
-            drawFaceAndName(body, id, how.name(), how.group().name);
+            drawFaceAndName(body, id, how.name(), how.group().name, how.group().ownedBy(id));
             body.tooltipFor(body.x(), body.y() - 4, body.columnX(0, 2) - 4, body.y() + 12,
                     RelayLang.text("relay.config.trust_inherited.tooltip", how.group().name));
             body.advance(SporeTheme.ROW_HEIGHT);
@@ -352,9 +353,10 @@ public final class TrustListPanel {
      * A player's face and name at the current row, and the group they came from after it when
      * {@code via} is set.
      */
-    private static void drawFaceAndName(SporeConfigScreen<?>.Body body, UUID id, String stored, String via) {
+    private static void drawFaceAndName(SporeConfigScreen<?>.Body body, UUID id, String stored, String via,
+                                        boolean owner) {
         int end = MenuControls.drawFaceAndName(body.graphics(), body.font(), id, stored, body.x(), body.y(),
-                SporeTheme.TITLE_COLOR);
+                SporeTheme.TITLE_COLOR, owner);
         if (via != null) {
             body.graphics().text(body.font(), RelayLang.text("relay.config.trust_inherited", via),
                     end + 6, body.y(), SporeTheme.MUTED_COLOR, false);

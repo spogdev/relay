@@ -155,8 +155,7 @@ public final class RelayCommand {
             return open.get(0);
         }
         TeamConfig config = TeamLocatorClient.CONFIG;
-        String chatting = config.defaultGroupChat == TeamConfig.DefaultGroupChat.LAST_RECEIVED
-                ? config.lastGroupReceived : config.lastGroupSent;
+        String chatting = config.defaultGroupId();
         for (Group g : open) {
             if (g.id.equals(chatting)) {
                 return g;

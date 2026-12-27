@@ -438,7 +438,15 @@ public final class Groups {
         TeamLocatorClient.RELAY.sendRaw(o);
     }
 
+    private static String lastRequest;
+
+    /** The type of the last request made of the relay, connected or not; for the client gametest. */
+    public static String lastRequestForTest() {
+        return lastRequest;
+    }
+
     private static void send(String type, Object... kv) {
+        lastRequest = type;
         JsonObject o = new JsonObject();
         o.addProperty("type", type);
         for (int i = 0; i < kv.length; i += 2) {

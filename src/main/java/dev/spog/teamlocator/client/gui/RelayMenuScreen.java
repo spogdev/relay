@@ -1185,8 +1185,7 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
                 body.graphics().text(body.font(), RelayLang.text("relay.groups.invited"), end + 6, body.y(),
                         SporeTheme.MUTED_COLOR, false);
                 if (owner) {
-                    MenuControls.drawButton(body, body.controlX(70), body.y() - 4, 70,
-                            RelayLang.text("relay.groups.invite.cancel"), MenuControls.Tone.DANGER,
+                    MenuControls.drawDangerText(body, RelayLang.text("relay.groups.invite.cancel"),
                             () -> Groups.uninvite(g, id));
                 }
                 body.advance(SporeTheme.ROW_HEIGHT);

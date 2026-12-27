@@ -121,6 +121,20 @@ public final class Groups {
         return list;
     }
 
+    /** Whether {@code player} owns one of this player's groups on the server they are on. */
+    public static boolean ownsOneHere(UUID player) {
+        String scope = TeamConfig.currentRelayScope();
+        if (scope == null) {
+            return false;
+        }
+        for (Group g : groups.values()) {
+            if (scope.equals(g.server) && g.ownedBy(player)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** Every group, by server: each server's heading to its groups, servers by heading. */
     public static Map<String, List<Group>> byServer() {
         Map<String, List<Group>> out = new LinkedHashMap<>();

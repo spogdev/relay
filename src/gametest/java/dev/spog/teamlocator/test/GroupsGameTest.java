@@ -360,6 +360,42 @@ public class GroupsGameTest implements FabricClientGameTest {
                 });
                 context.waitTicks(2);
                 context.takeScreenshot("relay-groups-mentions");
+                // A shared waypoint reads the same for its sharer and for a member who gets it.
+                context.runOnClient(client -> {
+                    UUID self = client.getUser().getProfileId();
+                    UUID mate = UUID.randomUUID();
+                    Groups.putForTest(group("w1", "Miners", TeamConfig.currentRelayScope(), "Test Server", self,
+                            true, member(self, client.getUser().getName()), member(mate, "Mate")), Set.of(self));
+                    client.gui.getChat().clearMessages(false);
+                    TeamConfig config = TeamLocatorClient.CONFIG;
+                    config.chatForwarding = TeamConfig.ChatForwarding.ENABLED;
+                    config.defaultGroupChat = TeamConfig.DefaultGroupChat.LAST_SENT;
+                    config.lastGroupSent = "w1";
+                    config.lastGroupReceived = "a1";
+                    dev.spog.teamlocator.client.RelayChatMessages.showWaypoint(mate, "Base", 120, 64, -340, "minecraft:overworld");
+                    check(chatHas("[Miners] Waypoint: Base @ 120, 64, -340 [Add]"),
+                            "a member's waypoint is headed by the group they share");
+                    dev.spog.teamlocator.client.RelayChatMessages.showWaypoint(self, "Mine", 1, 2, 3, "minecraft:overworld");
+                    check(chatHas("[Miners] Waypoint: Mine @ 1, 2, 3 [Add]"),
+                            "the sharer sees the same line, under the group last sent to");
+                    config.defaultGroupChat = TeamConfig.DefaultGroupChat.LAST_RECEIVED;
+                    dev.spog.teamlocator.client.RelayChatMessages.showWaypoint(self, "Camp", 7, 8, 9, "minecraft:overworld");
+                    check(chatHas("[Base Crew] Waypoint: Camp @"), "or the group last received from, when set so");
+                    config.chatForwarding = TeamConfig.ChatForwarding.DISABLED;
+                    dev.spog.teamlocator.client.RelayChatMessages.showWaypoint(mate, "Off", 1, 1, 1, "minecraft:overworld");
+                    dev.spog.teamlocator.client.RelayChatMessages.showWaypoint(self, "OffMine", 1, 1, 1, "minecraft:overworld");
+                    config.chatForwarding = TeamConfig.ChatForwarding.MENTIONS_ONLY;
+                    dev.spog.teamlocator.client.RelayChatMessages.showWaypoint(mate, "Quiet", 1, 1, 1, "minecraft:overworld");
+                    check(!chatHas("Waypoint: Off") && !chatHas("Waypoint: Quiet"),
+                            "Chat Forwarding off or Mentions Only keeps group waypoints out of chat");
+                    dev.spog.teamlocator.client.RelayChatMessages.showWaypoint(UUID.randomUUID(), "Far", 4, 5, 6, "minecraft:overworld");
+                    check(chatHas("[Relay Chat] Waypoint: Far @ 4, 5, 6 [Add]"),
+                            "with no group in common it stays relay chat, which the group setting leaves alone");
+                    config.chatForwarding = TeamConfig.ChatForwarding.ENABLED;
+                    config.defaultGroupChat = TeamConfig.DefaultGroupChat.LAST_SENT;
+                });
+                context.waitTicks(2);
+                context.takeScreenshot("relay-groups-waypoint");
             }
         }
 

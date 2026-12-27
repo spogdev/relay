@@ -173,6 +173,11 @@ public class TeamConfig {
     public String lastGroupSent;
     public String lastGroupReceived;
 
+    /** The id of the group {@link #defaultGroupChat} picks just now, or null before there is one. */
+    public String defaultGroupId() {
+        return defaultGroupChat == DefaultGroupChat.LAST_RECEIVED ? lastGroupReceived : lastGroupSent;
+    }
+
     /** Who may invite this player to a group; anyone else's invites are declined as they come. */
     public enum InvitesFrom { EVERYONE, MUTUAL_SERVERS, NO_ONE }
 

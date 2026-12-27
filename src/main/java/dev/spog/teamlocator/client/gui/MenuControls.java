@@ -20,6 +20,9 @@ import java.util.UUID;
 /** Buttons and player faces the Relay menu draws in its rows, so they scroll with them. */
 @Environment(EnvType.CLIENT)
 final class MenuControls {
+    /** Plain red, for text with no button behind it: the theme's danger text reads as pink alone. */
+    private static final int RED = 0xFFFF5555;
+
     private MenuControls() {
     }
 
@@ -50,6 +53,18 @@ final class MenuControls {
         };
         SporeDraw.panel(body.graphics(), x, top, x + width, top + SporeTheme.CONTROL_H, fill, border);
         SporeDraw.centered(body.graphics(), body.font(), label, x, top, width, SporeTheme.CONTROL_H, text);
+        body.addZone(new Zone(x, top, x + width, top + SporeTheme.CONTROL_H, clicking(onPress),
+                StandardCursors.POINTING_HAND));
+    }
+
+    /** Red text at the right of the current row that acts when clicked, underlined under the pointer. */
+    static void drawDangerText(SporeConfigScreen<?>.Body body, Text label, Runnable onPress) {
+        int width = body.font().getWidth(label);
+        int x = body.controlX(width);
+        int top = body.y() - 4;
+        boolean hovered = SporeDraw.inside(body.mouseX(), body.mouseY(), x, top, width, SporeTheme.CONTROL_H);
+        body.graphics().drawText(body.font(), hovered ? label.copy().styled(s -> s.withUnderline(true)) : label,
+                x, body.y(), RED, false);
         body.addZone(new Zone(x, top, x + width, top + SporeTheme.CONTROL_H, clicking(onPress),
                 StandardCursors.POINTING_HAND));
     }

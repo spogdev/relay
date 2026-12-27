@@ -39,6 +39,9 @@ public class GroupsGameTest implements FabricClientGameTest {
     /** The speaker button in the chat's header, left of the cog. */
     private static final int MUTE_X = 611;
     private static final int MUTE_Y = 82;
+    /** The Cancel text on the invited player's row of the settings page. */
+    private static final int CANCEL_X = 628;
+    private static final int CANCEL_Y = 208;
     private static final UUID STEVE = UUID.fromString("8667ba71-b85a-4004-af54-457a9734eed7");
 
     @Override
@@ -231,6 +234,14 @@ public class GroupsGameTest implements FabricClientGameTest {
                 context.runOnClient(client -> settings.openSettingsForTest("a1"));
                 context.waitTicks(2);
                 context.takeScreenshot("relay-groups-settings");
+                // The red Cancel on an invited player's row takes the invite back.
+                context.getInput().setCursorPos(CANCEL_X, CANCEL_Y);
+                context.waitTicks(2);
+                context.takeScreenshot("relay-groups-cancel-hovered");
+                context.getInput().pressMouse(GLFW.GLFW_MOUSE_BUTTON_LEFT);
+                context.waitTicks(2);
+                context.runOnClient(client -> check("group-uninvite".equals(Groups.lastRequestForTest()),
+                        "a click on Cancel withdraws the invite, got " + Groups.lastRequestForTest()));
                 context.runOnClient(client -> check(!RelayMenuScreen.showingChat("a1"),
                         "the settings page is not the chat, so its lines are forwarded"));
                 context.runOnClient(client -> settings.openSettingsForTest("b2"));

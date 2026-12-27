@@ -1,5 +1,8 @@
 package dev.spog.teamlocator.client;
 
+import dev.spog.teamlocator.client.config.TeamConfig;
+import dev.spog.teamlocator.client.groups.Group;
+import dev.spog.teamlocator.client.groups.Groups;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
 import net.minecraft.util.Formatting;
@@ -11,6 +14,7 @@ import net.minecraft.text.MutableText;
 import net.minecraft.text.Style;
 
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -61,7 +65,7 @@ public final class RelayChatMessages {
      * Show a group chat message as {@code [<group>] <player> <message>}, the group's name in the
      * relay chat colour so it reads as relay chat rather than the server's.
      */
-    public static void showGroup(dev.spog.teamlocator.client.groups.Group group, String sender, String text) {
+    public static void showGroup(Group group, String sender, String text) {
         RelayChat.send(Text.literal("[" + group.name + "]").formatted(PREFIX_COLOR)
                 .append(Text.literal(" <" + sender + "> ").formatted(PREFIX_COLOR))
                 .append(Mentions.styled(text, Style.EMPTY.withColor(BODY_COLOR), Mentions.names(group))));
@@ -74,24 +78,30 @@ public final class RelayChatMessages {
     }
 
     /**
-     * Show a waypoint someone shared, with a click-to-add prompt.
+     * Show a shared waypoint as {@code [<group>] Waypoint: <name> @ <x>, <y>, <z> [Add]}, the same
+     * line for the player who shared it and for those who receive it.
+     *
+     * <p>It follows Chat Forwarding like any group message, on both ends.
      *
      * <p>Presented as an offer rather than written straight into the receiver's waypoint list:
      * sharing is one-way, so anyone who has added you could otherwise drop entries into your map
      * without consent.
      */
-    public static void showWaypoint(MinecraftClient mc, UUID sender, String name,
-                                    int x, int y, int z, String dimension) {
-        String who = PlayerNames.displayName(mc, sender);
+    public static void showWaypoint(UUID sender, String name, int x, int y, int z, String dimension) {
         // Quote the name so one containing spaces still parses as a single argument.
         String command = "/relaywaypoint \"" + name.replace("\"", "") + "\" "
                 + x + " " + y + " " + z + " " + dimension;
 
-        MutableText line = Text.literal("[Relay Chat]").formatted(PREFIX_COLOR)
-                .append(Text.literal(" " + who + " shared a waypoint: ")
-                        .formatted(WAYPOINT_COLOR))
+        Group group = waypointGroup(sender);
+        // A group's waypoint follows Chat Forwarding, as its messages do. It has no @ to pass Mentions Only.
+        if (group != null && TeamLocatorClient.CONFIG.chatForwarding != TeamConfig.ChatForwarding.ENABLED) {
+            return;
+        }
+        String heading = group == null ? "Relay Chat" : group.name;
+        MutableText line = Text.literal("[" + heading + "]").formatted(PREFIX_COLOR)
+                .append(Text.literal(" Waypoint: ").formatted(WAYPOINT_COLOR))
                 .append(Text.literal(name).formatted(Formatting.WHITE))
-                .append(Text.literal(" (" + x + ", " + y + ", " + z + ") ")
+                .append(Text.literal(" @ " + x + ", " + y + ", " + z + " ")
                         .formatted(Formatting.GRAY))
                 .append(Text.literal("[Add]")
                         .fillStyle(Style.EMPTY
@@ -109,6 +119,24 @@ public final class RelayChatMessages {
                                                 "Click to fill in the add command, then press "
                                                         + "enter")))));
         RelayChat.send(line);
+    }
+
+    /**
+     * The group a waypoint's line is headed by, or null if there is none. A share reaches every group
+     * the sharer is in, so of those on this server that both ends are in (for the sharer, those with a
+     * member they share with) it is the Default Chat's, else the first.
+     */
+    private static Group waypointGroup(UUID sender) {
+        TeamConfig config = TeamLocatorClient.CONFIG;
+        boolean mine = sender.equals(Groups.self());
+        Set<UUID> shared = config.effectiveSharingSet();
+        List<Group> both = Groups.here().stream()
+                .filter(g -> mine ? shared.stream().anyMatch(g::has) : g.has(sender))
+                .toList();
+        return both.stream()
+                .filter(g -> g.id.equals(config.defaultGroupId()))
+                .findFirst()
+                .orElse(both.isEmpty() ? null : both.get(0));
     }
 
     /** The hover text listing who a message reached. */

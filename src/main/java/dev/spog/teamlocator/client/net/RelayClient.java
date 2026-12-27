@@ -674,7 +674,7 @@ public final class RelayClient {
             String dimension = obj.has("dimension")
                     ? obj.get("dimension").getAsString() : "minecraft:overworld";
             MinecraftClient mc = MinecraftClient.getInstance();
-            mc.execute(() -> RelayChatMessages.showWaypoint(mc, sender, name, x, y, z, dimension));
+            mc.execute(() -> RelayChatMessages.showWaypoint(sender, name, x, y, z, dimension));
         } catch (RuntimeException e) {
             TeamLocatorConstants.LOGGER.debug("Bad waypoint frame: {}", e.toString());
         }

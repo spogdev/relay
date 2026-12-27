@@ -50,8 +50,7 @@ public final class RelayChatRouter {
                     .formatted(Formatting.RED));
             return true;
         }
-        Group group = Groups.get(config.defaultGroupChat == TeamConfig.DefaultGroupChat.LAST_RECEIVED
-                ? config.lastGroupReceived : config.lastGroupSent);
+        Group group = Groups.get(config.defaultGroupId());
         if (group != null) {
             Groups.sendChat(group, text);
         } else {

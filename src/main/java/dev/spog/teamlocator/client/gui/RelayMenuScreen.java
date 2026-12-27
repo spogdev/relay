@@ -11,6 +11,7 @@ import dev.spog.spore.ui.theme.SporeTheme;
 import dev.spog.spore.ui.widget.SporeTextBox;
 import dev.spog.teamlocator.TeamLocatorConstants;
 import dev.spog.teamlocator.client.RelayLang;
+import dev.spog.teamlocator.client.SeenPlayers;
 import dev.spog.teamlocator.client.TeamLocatorClient;
 import dev.spog.teamlocator.client.config.TeamConfig;
 import dev.spog.teamlocator.client.config.TrustEntry;
@@ -184,8 +185,7 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
         });
         createName.setMaxLength(24);
         createName.setHint(RelayLang.text("relay.groups.new.hint"));
-        inviteName = new SporeTextBox(font, 130, RelayLang.text("relay.groups.invite"), v -> {
-        });
+        inviteName = new SporeTextBox(font, 130, RelayLang.text("relay.groups.invite"), this::suggest);
         inviteName.setMaxLength(16);
         inviteName.setHint(RelayLang.text("relay.config.add_player"));
         renameBox = new SporeTextBox(font, 120, RelayLang.text("relay.groups.rename"), v -> {
@@ -536,8 +536,149 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
     /** Asks for the name of a player to invite to {@code g}. */
     private void openInvite(Group g) {
         finishRename(true);
+        inviteTo = g;
+        suggestions = List.of();
         prompt(RelayLang.text("relay.groups.invite.prompt"), inviteName, RelayLang.text("relay.groups.invite.send"),
                 typed -> invite(g, typed));
+    }
+
+    // --------------------------------------------------- invite suggestions
+
+    private static final int SUGGESTIONS = 6;
+    private static final int SUGGESTION_H = 18;
+    /** The group the open Invite popup is for. */
+    private Group inviteTo;
+    /** The players offered under the Invite popup's box, and the one the arrow keys are on, or -1. */
+    private List<SeenPlayers.Seen> suggestions = List.of();
+    private int suggestion = -1;
+    /** Where the list was last drawn: left, top, right, bottom. */
+    private int[] suggestionsArea;
+
+    /** Offers the players seen on the group's server that what has been typed could be. */
+    private void suggest(String typed) {
+        suggestion = -1;
+        List<UUID> except = new ArrayList<>();
+        except.add(Groups.self());
+        inviteTo.members.forEach(m -> except.add(safe(m)));
+        inviteTo.invited.forEach(m -> except.add(safe(m)));
+        except.removeIf(java.util.Objects::isNull);
+        suggestions = SeenPlayers.matching(inviteTo.server, typed, except, SUGGESTIONS);
+        // The whole name typed already: nothing left to suggest.
+        if (suggestions.size() == 1 && suggestions.get(0).name().equals(typed.trim())) {
+            suggestions = List.of();
+        }
+    }
+
+    private void pickSuggestion(int index) {
+        inviteName.setValue(suggestions.get(index).name());
+        suggestions = List.of();
+    }
+
+    /** Whether the list is up. The popup is the only place its box is ever shown. */
+    private boolean suggesting() {
+        return !suggestions.isEmpty() && inviteName.widget().isVisible();
+    }
+
+    /** The suggestion at this point, or -1. */
+    private int suggestionAt(double x, double y) {
+        if (suggestionsArea == null || x < suggestionsArea[0] || x >= suggestionsArea[2]
+                || y < suggestionsArea[1] + 2 || y >= suggestionsArea[3] - 2) {
+            return -1;
+        }
+        return (int) (y - suggestionsArea[1] - 2) / SUGGESTION_H;
+    }
+
+    /** Over the popup, which the screen draws last of all, so after everything it draws. */
+    @Override
+    public void extractRenderState(GuiGraphicsExtractor graphics) {
+        super.extractRenderState(graphics);
+        suggestionsArea = null;
+        if (!suggesting()) {
+            return;
+        }
+        var box = inviteName.widget();
+        int middle = box.getY() - 1 + box.getHeight() / 2;
+        int top = middle + SporeTheme.CONTROL_H / 2 + 2;
+        // The box is inset by 5 from the frame drawn around it.
+        int left = box.getX() - 5;
+        int right = box.getX() + box.getWidth() + 5;
+        // No more than fit above the window's foot, where it is a small one.
+        int fits = Math.max(1, (height - top - 6) / SUGGESTION_H);
+        if (suggestions.size() > fits) {
+            suggestions = suggestions.subList(0, fits);
+            suggestion = Math.min(suggestion, fits - 1);
+        }
+        int bottom = top + 4 + suggestions.size() * SUGGESTION_H;
+        suggestionsArea = new int[] {left, top, right, bottom};
+        graphics.nextStratum();
+        SporeDraw.panel(graphics, left, top, right, bottom, SporeTheme.CONTROL_FILL_ACTIVE | 0xFF000000,
+                SporeTheme.CONTROL_BORDER_ACTIVE);
+        int hovered = suggestionAt(graphics.mouseX(), graphics.mouseY());
+        for (int i = 0; i < suggestions.size(); i++) {
+            int rowTop = top + 2 + i * SUGGESTION_H;
+            boolean lit = i == hovered || i == suggestion;
+            if (lit) {
+                graphics.fill(left + 1, rowTop, right - 1, rowTop + SUGGESTION_H, SporeTheme.ROW_HOVER);
+            }
+            SeenPlayers.Seen player = suggestions.get(i);
+            MenuControls.drawFaceAndLabel(graphics, font, player.id(), player.name(), left + 5, rowTop + 5,
+                    lit ? SporeTheme.TEXT_HOVER_COLOR : SporeTheme.TEXT_COLOR, false);
+        }
+        if (hovered >= 0) {
+            graphics.requestCursor(CursorTypes.POINTING_HAND);
+        }
+    }
+
+    @Override
+    public boolean mouseClicked(MouseButtonEvent event, boolean doubled) {
+        if (suggesting() && suggestionsArea != null) {
+            int at = suggestionAt(event.x(), event.y());
+            if (at >= 0) {
+                MenuControls.clicking(() -> pickSuggestion(at)).run();
+            } else {
+                // Anywhere else puts the list away, as with any dropdown, and does nothing more:
+                // the popup's buttons may be under it.
+                suggestions = List.of();
+            }
+            return true;
+        }
+        return super.mouseClicked(event, doubled);
+    }
+
+    /** The arrows move through the suggestions; Tab takes one, the first if none is lit, as does Enter on a lit one. */
+    @Override
+    public boolean keyPressed(KeyEvent event) {
+        if (suggesting()) {
+            int count = suggestions.size();
+            if (event.key() == InputConstants.KEY_DOWN) {
+                suggestion = (suggestion + 1) % count;
+                return true;
+            }
+            if (event.key() == InputConstants.KEY_UP) {
+                suggestion = suggestion <= 0 ? count - 1 : suggestion - 1;
+                return true;
+            }
+            if (event.key() == InputConstants.KEY_TAB || event.isConfirmation() && suggestion >= 0) {
+                pickSuggestion(Math.max(suggestion, 0));
+                return true;
+            }
+        }
+        return super.keyPressed(event);
+    }
+
+    /** The names being suggested, for the client gametest. */
+    public List<String> suggestionsForTest() {
+        return suggesting() ? suggestions.stream().map(SeenPlayers.Seen::name).toList() : List.of();
+    }
+
+    /** Where the suggestions were drawn, for the client gametest. */
+    public int[] suggestionsAreaForTest() {
+        return suggestionsArea;
+    }
+
+    /** What is in the Invite popup's box, for the client gametest. */
+    public String inviteTextForTest() {
+        return inviteName.value();
     }
 
     /** Opens the Invite popup for the group with this id, for the client gametest. */
@@ -816,7 +957,8 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
                                     dev.spog.teamlocator.client.Mentions.names(g)))
                     : ((net.minecraft.network.chat.MutableComponent) text).append(
                             Component.literal(" " + Groups.systemText(line.kind())).withColor(SporeTheme.MUTED_COLOR));
-            List<net.minecraft.util.FormattedCharSequence> split = font.split(text, wrap);
+            List<net.minecraft.util.FormattedCharSequence> split = font.split(text,
+                    g.ownedBy(line.from()) ? wrap - OwnerIcon.SPACE : wrap);
             for (int i = 0; i < split.size(); i++) {
                 lines.add(split.get(i));
                 heads.add(i == 0 ? line : null);
@@ -861,6 +1003,10 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
                     }
                     int x = banner && i == 0 ? left + CHAT_PAD
                             : head != null && !head.message() ? left + CHAT_PAD + ICON + 2 + CHAT_HEAD + 3 : textLeft;
+                    if (head != null && g.ownedBy(head.from())) {
+                        OwnerIcon.draw(gfx, x, textY);
+                        x += OwnerIcon.SPACE;
+                    }
                     gfx.text(font, lines.get(i), x, textY, SporeTheme.LABEL_COLOR, false);
                 }
                 y += h;
@@ -980,12 +1126,12 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
     // ------------------------------------------------------------ nicknames
 
     /** A member's nickname if they have one, else their name; with their face. Returns its end. */
-    private int drawName(Body body, UUID id, Group.Member m, int x, int y, boolean on) {
+    private int drawName(Body body, Group g, UUID id, Group.Member m, int x, int y, boolean on) {
         int color = on ? SporeTheme.TITLE_COLOR : SporeTheme.MUTED_COLOR;
         String nick = config.nicknames.get(m.id);
         return nick != null && !nick.isBlank()
-                ? MenuControls.drawFaceAndLabel(body.graphics(), body.font(), id, nick, x, y, color)
-                : MenuControls.drawFaceAndName(body.graphics(), body.font(), id, m.name, x, y, color);
+                ? MenuControls.drawFaceAndLabel(body.graphics(), body.font(), id, nick, x, y, color, g.ownedBy(id))
+                : MenuControls.drawFaceAndName(body.graphics(), body.font(), id, m.name, x, y, color, g.ownedBy(id));
     }
 
     private boolean editingNick(Group g, Group.Member m) {
@@ -1181,7 +1327,7 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
                     body.highlightRow();
                 }
                 int end = MenuControls.drawFaceAndName(body.graphics(), body.font(), id, m.name, body.x(),
-                        body.y(), SporeTheme.LABEL_COLOR);
+                        body.y(), SporeTheme.LABEL_COLOR, false);
                 body.graphics().text(body.font(), RelayLang.text("relay.groups.invited"), end + 6, body.y(),
                         SporeTheme.MUTED_COLOR, false);
                 if (owner) {
@@ -1238,7 +1384,7 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
                         () -> setFocused(nickBox.widget()), CursorTypes.IBEAM));
                 end = boxX + 130;
             } else {
-                end = drawName(body, id, m, body.x(), body.y(), on);
+                end = drawName(body, g, id, m, body.x(), body.y(), on);
             }
             String tag = id != null && id.equals(Groups.self()) ? "relay.groups.you"
                     : (m.id.equals(g.owner) ? "relay.groups.owner" : null);
@@ -1271,6 +1417,11 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
                 ? Minecraft.getInstance().getConnection().getPlayerInfo(typed) : null;
         if (listed != null) {
             Groups.invite(g, listed.getProfile().id(), listed.getProfile().name());
+            return;
+        }
+        SeenPlayers.Seen seen = SeenPlayers.named(g.server, typed);
+        if (seen != null) {
+            Groups.invite(g, seen.id(), seen.name());
             return;
         }
         NameLookup.resolve(typed).whenComplete((resolved, err) -> Minecraft.getInstance().execute(() -> {

@@ -2,6 +2,8 @@ package dev.spog.teamlocator.test;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.spog.teamlocator.client.Mentions;
+import dev.spog.teamlocator.client.SeenPlayers;
+import dev.spog.teamlocator.client.Skins;
 import dev.spog.teamlocator.client.TeamLocatorClient;
 import dev.spog.teamlocator.client.config.TeamConfig;
 import dev.spog.teamlocator.client.groups.Group;
@@ -32,6 +34,7 @@ public class GroupsGameTest implements FabricClientGameTest {
     private static final UUID GRUMM = UUID.fromString("e6b5c088-0680-44df-9e1b-9bf11792291b");
     private static final UUID ALEX = UUID.fromString("6ab43178-89fd-4905-97f6-0f67d9d76fd9");
     /** Where Notch's face is in the first row, and the chat's title, at GUI scale 1. */
+    private static final UUID HYPIXEL = UUID.fromString("f7c77d99-9f15-4a66-a87d-c4a51ef30d19");
     private static final int FACE_X = 291;
     private static final int FACE_Y = 119;
     private static final int TITLE_X = 427;
@@ -218,6 +221,40 @@ public class GroupsGameTest implements FabricClientGameTest {
                 context.waitTicks(1);
                 context.runOnClient(client -> menu.openInviteForTest("a1"));
                 context.waitTicks(1);
+                // Typing suggests players seen on the server, never those in the group or invited.
+                context.runOnClient(client -> {
+                    Group crew = Groups.get("a1");
+                    SeenPlayers.add(crew.server, HYPIXEL, "hypixel");
+                    SeenPlayers.add(crew.server, UUID.randomUUID(), "Hyena");
+                    SeenPlayers.add(crew.server, UUID.randomUUID(), "SillyHyrax");
+                    SeenPlayers.add(crew.server, JEB, "jeb_hy");
+                    SeenPlayers.add(crew.server, crew.invited.get(0).uuid(), "hyInvited");
+                    SeenPlayers.add("9.9.9.9:25565", UUID.randomUUID(), "HyElsewhere");
+                });
+                context.getInput().typeChars("hy");
+                context.waitTicks(40);
+                context.runOnClient(client -> check(
+                        menu.suggestionsForTest().equals(java.util.List.of("Hyena", "hypixel", "SillyHyrax")),
+                        "typing suggests players seen here, best matches first; got " + menu.suggestionsForTest()));
+                double guiScale = context.computeOnClient(client -> (double) client.getWindow().getGuiScale());
+                int[] list = context.computeOnClient(client -> menu.suggestionsAreaForTest());
+                context.getInput().setCursorPos((list[0] + 30) * guiScale, (list[1] + 2 + 18 + 9) * guiScale);
+                context.waitTicks(2);
+                context.takeScreenshot("relay-groups-invite-suggestions");
+                context.getInput().pressMouse(com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT);
+                context.waitTicks(1);
+                context.runOnClient(client -> check("hypixel".equals(menu.inviteTextForTest())
+                                && menu.suggestionsForTest().isEmpty(),
+                        "a click on a suggestion fills it in, got " + menu.inviteTextForTest()));
+                context.runOnClient(client -> menu.openInviteForTest("a1"));
+                context.getInput().typeChars("hy");
+                context.waitTicks(1);
+                context.getInput().pressKey(com.mojang.blaze3d.platform.InputConstants.KEY_DOWN);
+                context.getInput().pressKey(com.mojang.blaze3d.platform.InputConstants.KEY_RETURN);
+                context.waitTicks(1);
+                context.runOnClient(client -> check("Hyena".equals(menu.inviteTextForTest()),
+                        "Down then Enter fills in the first, got " + menu.inviteTextForTest()));
+                context.runOnClient(client -> menu.openInviteForTest("a1"));
                 context.getInput().typeChars("Herobrine");
                 context.waitTicks(1);
                 context.takeScreenshot("relay-groups-invite");
@@ -228,6 +265,27 @@ public class GroupsGameTest implements FabricClientGameTest {
                 context.takeScreenshot("relay-groups-leave-confirm");
 
                 // A fresh screen for the settings page, rather than answering the question.
+                // A face from the internet is saved, and fetched again on a join once it is days old.
+                // Without internet there is nothing saved, and nothing to check.
+                long fetched = context.computeOnClient(client -> Skins.savedAtForTest(HYPIXEL));
+                System.out.println("Skins: hypixel saved at " + fetched);
+                if (fetched != 0) {
+                    long week = 7 * 24 * 60 * 60 * 1000L;
+                    context.runOnClient(client -> {
+                        Skins.of(client, HYPIXEL);
+                        Skins.joinedServer();
+                        Skins.of(client, HYPIXEL);
+                    });
+                    context.waitTicks(20);
+                    context.runOnClient(client -> {
+                        check(Skins.savedAtForTest(HYPIXEL) == fetched, "a fresh face is not fetched again");
+                        Skins.ageForTest(HYPIXEL, week);
+                        Skins.joinedServer();
+                        Skins.of(client, HYPIXEL);
+                    });
+                    context.waitFor(client -> Skins.savedAtForTest(HYPIXEL) >= fetched, 200);
+                }
+
                 RelayMenuScreen settings = context.computeOnClient(client -> RelayMenuScreen.inGame());
                 context.setScreen(() -> settings);
                 context.waitTicks(2);

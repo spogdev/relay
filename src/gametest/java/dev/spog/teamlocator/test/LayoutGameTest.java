@@ -3,6 +3,7 @@ package dev.spog.teamlocator.test;
 import dev.spog.teamlocator.client.ArmorPiece;
 import dev.spog.teamlocator.client.ClientState;
 import dev.spog.teamlocator.client.RelayToasts;
+import dev.spog.teamlocator.client.SeenPlayers;
 import dev.spog.teamlocator.client.TeamLocatorClient;
 import dev.spog.teamlocator.client.TrackedPos;
 import dev.spog.teamlocator.client.config.TeamConfig;
@@ -107,6 +108,12 @@ public class LayoutGameTest implements FabricClientGameTest {
         context.runOnClient(client -> menu.openTabForTest(RelayMenuScreen.Tab.INVITES));
         context.waitTicks(2);
         context.takeScreenshot(prefix + "menu-invites");
+        // The invite popup with as many suggestions as it ever shows.
+        context.runOnClient(client -> menu.openInviteForTest("lay1"));
+        context.waitTicks(1); // the box takes no typing until it has been drawn once
+        context.getInput().typeChars("play");
+        context.waitTicks(2);
+        context.takeScreenshot(prefix + "menu-invite-suggestions");
 
         JoinMultiplayerScreen multiplayer = context.computeOnClient(client ->
                 new JoinMultiplayerScreen(new TitleScreen()));
@@ -154,6 +161,9 @@ public class LayoutGameTest implements FabricClientGameTest {
         Groups.chatForTest(crew, self, me, "on my way");
         Groups.inviteForTest(new Groups.Invite("lay4", "Builders Of The Far North", "Example SMP",
                 "5.6.7.8:25565", "Dinnerbone", DINNERBONE.toString()));
+        for (int i = 1; i <= 8; i++) {
+            SeenPlayers.add(scope, new UUID(0x4000L, i), "PlayerNumber_00" + i);
+        }
         cfg.global.trusted.clear();
         cfg.global.trusted.add(new TrustEntry(NOTCH, "Notch"));
         cfg.global.trusted.add(new TrustEntry(GRUMM, "ABCDEFGHIJKLMNOP"));

@@ -1619,13 +1619,25 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
         int top = body.y() - 4;
         drawIconButton(body, body.x(), top, BACK, COG_SIZE, MenuControls.Tone.PLAIN, () -> settingsFor = null);
         tipFor(body, body.x(), top, RelayLang.text("relay.groups.back"));
-        // The name and the server level with the middle of the back button.
+        // Leave, a red button at the far end of the header.
+        Component leave = RelayLang.text("relay.groups.leave");
+        int leaveLeft = body.right() - SporeTheme.CARD_PADDING - iconButtonWidth(body, COG_SIZE, leave);
+        drawIconButton(body, leaveLeft, top, LEAVE, COG_SIZE, leave, MenuControls.Tone.DANGER,
+                () -> askToLeave(g));
+        // The name, and the server in brackets after it, level with the middle of the buttons.
         int textY = top + (SQUARE - 8) / 2;
-        body.graphics().text(body.font(), Component.literal(g.name), body.x() + SQUARE + 8, textY,
-                SporeTheme.TITLE_COLOR, false);
-        body.graphics().text(body.font(), Component.literal(g.serverHeading()),
-                body.right() - SporeTheme.CARD_PADDING - body.font().width(g.serverHeading()), textY,
-                SporeTheme.MUTED_COLOR, false);
+        int nameLeft = body.x() + SQUARE + 8;
+        body.graphics().text(body.font(), Component.literal(g.name), nameLeft, textY, SporeTheme.TITLE_COLOR,
+                false);
+        int serverLeft = nameLeft + body.font().width(g.name) + 4;
+        String server = "(" + g.serverHeading() + ")";
+        // A long address is cut short of the button.
+        int room = leaveLeft - 6 - serverLeft;
+        if (body.font().width(server) > room) {
+            server = body.font().plainSubstrByWidth(server, Math.max(room - body.font().width("...)"), 0)) + "...)";
+        }
+        body.graphics().text(body.font(), Component.literal(server), serverLeft, textY, SporeTheme.MUTED_COLOR,
+                false);
         body.advance(SporeTheme.ROW_HEIGHT + 6);
 
         // The group's settings are the owner's to see and change; no one else is shown them.
@@ -1720,14 +1732,6 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
             }
             body.advance(SporeTheme.ROW_HEIGHT);
         }
-        // Leave, a red button in the middle at the foot, a little clear of the last member.
-        body.advance(12);
-        int leaveTop = body.y() - 4;
-        Component leave = RelayLang.text("relay.groups.leave");
-        int leaveLeft = (body.x() + body.right() - SporeTheme.CARD_PADDING - iconButtonWidth(body, COG_SIZE, leave)) / 2;
-        drawIconButton(body, leaveLeft, leaveTop, LEAVE, COG_SIZE, leave, MenuControls.Tone.DANGER,
-                () -> askToLeave(g));
-        body.advance(SQUARE + 4);
     }
 
     private void invite(Group g, String name) {

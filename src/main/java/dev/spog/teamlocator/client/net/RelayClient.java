@@ -642,7 +642,7 @@ public final class RelayClient {
         }
         try {
             UUID sender = UUID.fromString(obj.get("player").getAsString());
-            if (muted(sender)) {
+            if (muted(sender) || TeamLocatorClient.CONFIG.isBlocked(sender)) {
                 return;
             }
             String text = obj.get("text").getAsString();
@@ -667,7 +667,7 @@ public final class RelayClient {
     private void onWaypoint(JsonObject obj) {
         try {
             UUID sender = UUID.fromString(obj.get("player").getAsString());
-            if (muted(sender)) {
+            if (muted(sender) || TeamLocatorClient.CONFIG.isBlocked(sender)) {
                 return;
             }
             String name = obj.get("name").getAsString();

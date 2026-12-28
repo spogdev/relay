@@ -396,6 +396,7 @@ public class GroupsGameTest implements FabricClientGameTest {
                 });
                 context.waitTicks(2);
                 context.takeScreenshot("relay-groups-waypoint");
+                blockingAndJoining(context);
             }
         }
 
@@ -463,6 +464,130 @@ public class GroupsGameTest implements FabricClientGameTest {
         context.takeScreenshot("relay-groups-every-server");
         context.runOnClient(client -> Groups.clearForTest());
         context.setScreen(() -> null);
+    }
+
+    /**
+     * Relay chat staying with its own server, a mute synced between groups, blocked players, and
+     * the questions asked before joining.
+     */
+    private static void blockingAndJoining(ClientGameTestContext context) {
+        context.runOnClient(client -> {
+            TeamConfig config = TeamLocatorClient.CONFIG;
+            UUID self = client.getUser().getProfileId();
+            String me = client.getUser().getName();
+            String scope = TeamConfig.currentRelayScope();
+            Groups.clearForTest();
+            config.groupPrefs.clear();
+            config.blocked.clear();
+            config.shareWarningDismissed = false;
+            config.chatForwarding = TeamConfig.ChatForwarding.ENABLED;
+            Groups.putForTest(group("s1", "Smiths", scope, "Test Server", self, true,
+                    member(self, me), member(NOTCH, "Notch"), member(JEB, "jeb_")), Set.of(self));
+            Groups.putForTest(group("s2", "Scouts", scope, "Test Server", self, true,
+                    member(self, me), member(JEB, "jeb_")), Set.of(self));
+            Groups.putForTest(group("s3", "Elsewhere", "5.6.7.8:25565", "Example SMP", ALEX, true,
+                    member(self, me), member(ALEX, "Alex")), Set.of());
+
+            client.gui.getChat().clearMessages(false);
+            Groups.receiveForTest(Groups.get("s3"), ALEX, "Alex", "from another server");
+            Groups.receiveForTest(Groups.get("s1"), JEB, "jeb_", "from this server");
+            check(!chatHas("from another server") && chatHas("from this server"),
+                    "only this server's groups reach the game's chat");
+
+            config.permissionSync = TeamConfig.PermissionSync.DISABLED;
+            config.toggleMemberMuted(Groups.get("s1"), JEB.toString());
+            check(!config.mutedPingSet().contains(JEB), "muted in one group only, still heard");
+            config.permissionSync = TeamConfig.PermissionSync.GROUPS;
+            check(config.mutedPingSet().contains(JEB), "synced, the mute counts in the server's other groups");
+            config.toggleMemberMuted(Groups.get("s2"), JEB.toString());
+            check(!config.mutedPingSet().contains(JEB), "and is switched off in all of them from any one");
+            config.permissionSync = TeamConfig.PermissionSync.DISABLED;
+
+            config.block(NOTCH, "Notch");
+            Groups.receiveForTest(Groups.get("s1"), NOTCH, "Notch", "blocked words");
+            check(!chatHas("blocked words"), "a blocked player's message is not forwarded");
+            Groups.chatForTest(Groups.get("s1"), NOTCH, "Notch", "also blocked");
+            Groups.chatForTest(Groups.get("s1"), JEB, "jeb_", "still here");
+        });
+        RelayMenuScreen menu = context.computeOnClient(client -> RelayMenuScreen.inGame());
+        context.setScreen(() -> menu);
+        context.waitTicks(3);
+        context.runOnClient(client -> menu.openChatForTest("s1"));
+        context.waitTicks(3);
+        context.takeScreenshot("relay-blocked-chat");
+
+        context.runOnClient(client -> {
+            SeenPlayers.add(TeamConfig.currentRelayScope(), GRUMM, "Grumm");
+            menu.openTabForTest(RelayMenuScreen.Tab.BLOCKED);
+        });
+        context.waitTicks(3);
+        context.runOnClient(client -> menu.openBlockForTest());
+        context.waitTicks(3);
+        context.getInput().typeChars("gru");
+        context.waitTicks(3);
+        context.runOnClient(client -> check(menu.suggestionsForTest().equals(java.util.List.of("Grumm")),
+                "Block suggests players seen here, got " + menu.suggestionsForTest()));
+        context.takeScreenshot("relay-blocked-suggest");
+        context.getInput().pressKey(InputConstants.KEY_TAB);
+        context.getInput().pressKey(InputConstants.KEY_RETURN);
+        context.waitTicks(3);
+        context.runOnClient(client -> check(TeamLocatorClient.CONFIG.isBlocked(GRUMM), "Block adds them"));
+        context.takeScreenshot("relay-blocked-tab");
+
+        Groups.Invite invite = new Groups.Invite("s4", "Builders", "Test Server", "1.2.3.4:25565", "Notch",
+                NOTCH.toString(), true, java.util.List.of(member(NOTCH, "Notch"), member(GRUMM, "Grumm")));
+        context.runOnClient(client -> {
+            TeamConfig config = TeamLocatorClient.CONFIG;
+            config.globalShareEnabled = true;
+            config.shareArmor = true;
+            config.shareHealth = true;
+            Groups.inviteForTest(invite);
+            menu.openTabForTest(RelayMenuScreen.Tab.INVITES);
+            menu.askToJoin(invite, () -> Groups.answer(invite, true), () -> { });
+        });
+        context.waitTicks(3);
+        context.runOnClient(client -> check(menu.askTextForTest().contains("Notch and Grumm"),
+                "the question names the blocked players, got " + menu.askTextForTest()));
+        context.takeScreenshot("relay-join-blocked");
+        click(context, menu, 0);
+        context.runOnClient(client -> check(menu.askForTest() == null && Groups.invites().size() == 1,
+                "Abort leaves the invite waiting"));
+
+        context.runOnClient(client -> menu.askToJoin(invite, () -> Groups.answer(invite, true), () -> { }));
+        context.waitTicks(3);
+        click(context, menu, 1);
+        context.runOnClient(client -> check(menu.askTextForTest() != null
+                        && menu.askTextForTest().contains("Location, Armor Durability and Health"),
+                "then says what joining shares, got " + menu.askTextForTest()));
+        context.takeScreenshot("relay-join-sharing");
+        context.getInput().pressKey(InputConstants.KEY_RETURN);
+        context.waitTicks(2);
+        context.runOnClient(client -> check(menu.askForTest() != null, "Enter does not join"));
+        click(context, menu, 2);
+        context.takeScreenshot("relay-join-sharing-ticked");
+        click(context, menu, 1);
+        context.runOnClient(client -> {
+            check(menu.askForTest() == null && Groups.invites().isEmpty()
+                    && "group-answer".equals(Groups.lastRequestForTest()), "Join takes the invite");
+            check(TeamLocatorClient.CONFIG.shareWarningDismissed, "and the box keeps it from asking again");
+            TeamLocatorClient.CONFIG.blocked.clear();
+            boolean[] joined = {false};
+            menu.askToJoin(invite, () -> joined[0] = true, () -> { });
+            check(joined[0] && menu.askForTest() == null, "nothing left to ask, so it joins");
+            TeamLocatorClient.CONFIG.shareWarningDismissed = false;
+            TeamLocatorClient.CONFIG.save();
+        });
+        context.setScreen(() -> null);
+    }
+
+    /** Clicks the open question's Abort (0), Join (1) or box (2); at GUI scale 1. */
+    private static void click(ClientGameTestContext context, RelayMenuScreen menu, int which) {
+        int[] at = context.computeOnClient(client -> menu.askForTest()[which]);
+        context.getInput().setCursorPos((at[0] + at[2]) / 2.0, (at[1] + at[3]) / 2.0);
+        context.waitTicks(2);
+        context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
+        context.waitTicks(3);
+        context.getInput().setCursorPos(0, 0);
     }
 
     /** Whether a line in the chat HUD contains {@code text}. */

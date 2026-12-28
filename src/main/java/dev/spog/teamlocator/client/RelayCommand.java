@@ -5,6 +5,7 @@ import com.mojang.brigadier.suggestion.SuggestionProvider;
 import dev.spog.teamlocator.client.config.TeamConfig;
 import dev.spog.teamlocator.client.groups.Group;
 import dev.spog.teamlocator.client.groups.Groups;
+import dev.spog.teamlocator.client.gui.RelayMenuScreen;
 import dev.spog.teamlocator.client.gui.TeamLocatorConfigScreen;
 import dev.spog.teamlocator.client.net.NameLookup;
 import net.fabricmc.api.EnvType;
@@ -38,6 +39,8 @@ public final class RelayCommand {
 
     /** Set by {@code /relay config}; the settings open on the next tick, once chat has closed. */
     private static boolean openConfig;
+    /** The invite {@code accept} has a question about before taking it. */
+    private static Groups.Invite toAsk;
 
     private RelayCommand() {
     }
@@ -79,8 +82,15 @@ public final class RelayCommand {
                         }))));
     }
 
-    /** Opens the settings if {@code /relay config} asked for them. Called every client tick. */
+    /** Opens the screen a command asked for, if one did. Called every client tick. */
     public static void tick(Minecraft mc) {
+        if (toAsk != null) {
+            Groups.Invite invite = toAsk;
+            toAsk = null;
+            RelayMenuScreen menu = RelayMenuScreen.inGame();
+            mc.setScreenAndShow(menu);
+            menu.askToJoin(invite, () -> join(invite), menu::onClose);
+        }
         if (openConfig) {
             openConfig = false;
             mc.setScreenAndShow(new TeamLocatorConfigScreen(null, TeamLocatorClient.CONFIG));
@@ -188,8 +198,17 @@ public final class RelayCommand {
             RelayChat.send(RelayLang.text("relay.command.group.no_invite", RelayChat.value(name.trim())));
             return;
         }
-        Groups.answer(match, true);
-        RelayChat.send(RelayLang.text("relay.command.group.accepted", RelayChat.value(match.name())));
+        if (JoinChecks.needed(TeamLocatorClient.CONFIG, match)) {
+            // Asked in the Relay menu, which opens on the next tick, once chat has closed.
+            toAsk = match;
+            return;
+        }
+        join(match);
+    }
+
+    private static void join(Groups.Invite invite) {
+        Groups.answer(invite, true);
+        RelayChat.send(RelayLang.text("relay.command.group.accepted", RelayChat.value(invite.name())));
     }
 
     /** Whether the relay is there to send to, saying so when it is not. */

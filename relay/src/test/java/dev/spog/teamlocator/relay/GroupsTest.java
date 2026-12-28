@@ -281,6 +281,30 @@ class GroupsTest {
     }
 
     @Test
+    void anInviteSaysWhoIsInTheGroupAndKeepsUpToDate() throws Exception {
+        start();
+        Client alice = connect("alice");
+        Client bob = connect("bob");
+        Client carol = connect("carol");
+        alice.send("group-create", "name", "Base", "label", "");
+        String id = alice.latestGroup().get("id").getAsString();
+        alice.send("group-invite", "group", id, "player", uuidOf("carol"), "name", "carol");
+        alice.send("group-invite", "group", id, "player", uuidOf("bob"), "name", "bob");
+        assertNotNull(carol.await("group-invites", o -> invitedWith(o, "alice", true)));
+
+        bob.send("group-answer", "group", id, "accept", true);
+        assertNotNull(carol.await("group-invites", o -> invitedWith(o, "bob", true)),
+                "someone who joins after the invite is listed in it");
+        alice.send("group-settings", "group", id, "sharing", false);
+        assertNotNull(carol.await("group-invites", o -> invitedWith(o, "bob", false)));
+    }
+
+    private static boolean invitedWith(JsonObject frame, String member, boolean sharing) {
+        return frame.getAsJsonArray("invites").asList().stream().map(e -> e.getAsJsonObject())
+                .anyMatch(i -> i.get("sharing").getAsBoolean() == sharing && hasMember(i, member));
+    }
+
+    @Test
     void aNewGroupsOwnerIsOnlineInIt() throws Exception {
         start();
         Client alice = connect("alice");

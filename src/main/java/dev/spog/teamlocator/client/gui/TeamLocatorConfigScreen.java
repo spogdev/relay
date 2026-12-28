@@ -91,6 +91,7 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
     private final SporeDropdown<TeamConfig.DefaultGroupChat> defaultGroupChat;
     private final SporeDropdown<TeamConfig.InvitesFrom> invitesFrom;
     private final SporeDropdown<TeamConfig.ChatForwarding> chatForwarding;
+    private final SporeDropdown<TeamConfig.PermissionSync> permissionSync;
     private final SporeDropdown<TeamConfig.ButtonCorner> buttonCorner;
 
     private final TrustListPanel trust;
@@ -135,6 +136,12 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
         defaultGroupChat = new SporeDropdown<>(value -> {
             config.defaultGroupChat = value;
             config.save();
+        });
+        permissionSync = new SporeDropdown<>(value -> {
+            config.permissionSync = value;
+            config.save();
+            // Who is shared with and muted may have changed with it.
+            TeamLocatorClient.syncToServer();
         });
         buttonCorner = new SporeDropdown<>(value -> {
             config.groupsButtonPosition = value;
@@ -448,6 +455,15 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
                         RelayLang.text("relay.config.group_chat_forwarding.mentions.desc").getString())));
         body.dropdown(row("group_chat_forwarding"), chatForwarding, config.chatForwarding,
                 RelayLang.text("relay.config.group_chat_forwarding.desc"));
+
+        body.section(row("section.permissions"));
+        permissionSync.setEntries(java.util.Arrays.stream(TeamConfig.PermissionSync.values()).map(value -> {
+            String key = "relay.config.permission_sync." + value.name().toLowerCase(java.util.Locale.ROOT);
+            return new SporeDropdown.Entry<>(value, RelayLang.text(key).getString(), null,
+                    RelayLang.text(key + ".desc").getString());
+        }).toList());
+        body.dropdown(row("permission_sync"), permissionSync, config.permissionSync,
+                RelayLang.text("relay.config.permission_sync.desc"));
 
         body.section(row("section.invites"));
         invitesFrom.setEntries(List.of(

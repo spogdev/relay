@@ -469,7 +469,10 @@ final class Groups {
             Group g = byId.get(id);
             if (g != null) {
                 list.add(new Messages.GroupInvite(idString(id), g.name, g.label, g.server,
-                        g.members.get(g.owner), g.owner.toString()));
+                        g.members.get(g.owner), g.owner.toString(), g.sharing,
+                        g.members.entrySet().stream()
+                                .map(e -> new Messages.GroupMember(e.getKey().toString(), e.getValue()))
+                                .toList()));
             }
         }
         out.send(s, new Messages.GroupInvites(list));

@@ -263,7 +263,7 @@
   "relay.blocked.add": "Block",
   "relay.blocked.prompt": "Who do you want to block?",
   "relay.blocked.remove": "Unblock",
-  "relay.blocked.none": "Nobody is blocked. A blocked player's relay chat messages are hidden from you.",
+  "relay.blocked.none": "Nobody is blocked",
   "relay.join.blocked.title": "Blocked Player Present",
   "relay.join.blocked": "The player(s) %s which you have blocked are members of this group. Are you sure you want to proceed?",
   "relay.join.sharing.title": "Group Sharing",

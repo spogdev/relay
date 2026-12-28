@@ -531,6 +531,24 @@ public class GroupsGameTest implements FabricClientGameTest {
         RelayMenuScreen menu = context.computeOnClient(client -> RelayMenuScreen.inGame());
         context.setScreen(() -> menu);
         context.waitTicks(3);
+        context.runOnClient(client -> {
+            TeamLocatorClient.CONFIG.blocked.clear();
+            menu.openTabForTest(RelayMenuScreen.Tab.BLOCKED);
+        });
+        context.waitTicks(3);
+        context.takeScreenshot("relay-blocked-none");
+        context.runOnClient(client -> {
+            TeamLocatorClient.CONFIG.block(NOTCH, "Notch");
+            Groups.inviteForTest(new Groups.Invite("s6", "Unwanted", "Test Server", "1.2.3.4:25565", "Notch",
+                    NOTCH.toString()));
+            check(Groups.invites().isEmpty(), "a blocked player's invite is not shown");
+            TeamLocatorClient.CONFIG.unblock(NOTCH);
+            check(Groups.invites().size() == 1, "and is back once they are unblocked");
+            Groups.answer(Groups.invites().get(0), false);
+            TeamLocatorClient.CONFIG.block(NOTCH, "Notch");
+        });
+        context.runOnClient(client -> menu.openTabForTest(RelayMenuScreen.Tab.GROUPS));
+        context.waitTicks(2);
         context.runOnClient(client -> menu.openChatForTest("s1"));
         context.waitTicks(3);
         context.takeScreenshot("relay-blocked-chat");
@@ -553,8 +571,8 @@ public class GroupsGameTest implements FabricClientGameTest {
         context.runOnClient(client -> check(TeamLocatorClient.CONFIG.isBlocked(GRUMM), "Block adds them"));
         context.takeScreenshot("relay-blocked-tab");
 
-        Groups.Invite invite = new Groups.Invite("s4", "Builders", "Test Server", "1.2.3.4:25565", "Notch",
-                NOTCH.toString(), true, java.util.List.of(member(NOTCH, "Notch"), member(GRUMM, "Grumm")));
+        Groups.Invite invite = new Groups.Invite("s4", "Builders", "Test Server", "1.2.3.4:25565", "Dinnerbone",
+                DINNERBONE.toString(), true, java.util.List.of(member(NOTCH, "Notch"), member(GRUMM, "Grumm")));
         context.runOnClient(client -> {
             TeamConfig config = TeamLocatorClient.CONFIG;
             config.globalShareEnabled = true;

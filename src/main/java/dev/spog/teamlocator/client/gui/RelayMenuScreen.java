@@ -421,11 +421,17 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
     private void drawBlocked(Body body) {
         body.section(RelayLang.text("relay.blocked.section"));
         drawHeadingButton(body, RelayLang.text("relay.blocked.add"), this::openBlock);
+        // Clear of the Block button, which reaches below the heading's text.
+        body.advance(8);
         if (blockMissing != null) {
             body.label(RelayLang.text("relay.config.lookup_failed", blockMissing));
         }
         if (config.blocked.isEmpty()) {
-            body.label(RelayLang.text("relay.blocked.none"));
+            Text none = RelayLang.text("relay.blocked.none");
+            var font = body.font();
+            int middle = (body.x() + body.right() - SporeTheme.CARD_PADDING) / 2;
+            body.graphics().drawText(font, none, middle - font.getWidth(none) / 2, (body.y() + body.viewBottom()) / 2 - 4,
+                    SporeTheme.MUTED_COLOR, false);
             return;
         }
         List<Map.Entry<String, String>> players = new ArrayList<>(config.blocked.entrySet());

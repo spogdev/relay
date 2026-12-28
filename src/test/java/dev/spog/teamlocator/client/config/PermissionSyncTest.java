@@ -59,6 +59,23 @@ class PermissionSyncTest {
     }
 
     @Test
+    void aSyncedMuteOutlastsTheGroupItWasSetIn() {
+        TeamConfig config = mutedInBase(TeamConfig.PermissionSync.DISABLED);
+        config.forgetGroup(base.id, base.server);
+        List<Group> rest = List.of(farm, away);
+
+        assertEquals(false, config.restricted(farm, BOB, false, rest));
+        config.permissionSync = TeamConfig.PermissionSync.GROUPS;
+        assertEquals(true, config.restricted(farm, BOB, false, rest));
+        assertEquals(false, config.restricted(away, BOB, false, rest));
+        config.permissionSync = TeamConfig.PermissionSync.GLOBAL;
+        assertEquals(true, config.restricted(away, BOB, false, rest));
+
+        config.toggle(away, BOB, false, rest);
+        assertEquals(false, config.restricted(farm, BOB, false, rest));
+    }
+
+    @Test
     void mutingAndSharingAreSeparate() {
         TeamConfig config = mutedInBase(TeamConfig.PermissionSync.GLOBAL);
         assertEquals(false, config.restricted(base, BOB, true, all));

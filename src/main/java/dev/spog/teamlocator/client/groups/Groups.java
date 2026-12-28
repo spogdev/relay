@@ -136,7 +136,18 @@ public final class Groups {
 
     /** Whether {@code g} is a group on the server this player is on. */
     public static boolean isHere(Group g) {
-        return g.server.equals(TeamConfig.currentRelayScope());
+        String scope = TeamConfig.currentRelayScope();
+        // Every singleplayer world goes by one name, so a group there is not this world's.
+        if (scope == null || scope.equals("singleplayer")) {
+            return false;
+        }
+        if (scope.equals(g.server)) {
+            return true;
+        }
+        // Some networks hand out a different IP per connection; the address typed stays the same.
+        Map<String, String> typed = TeamLocatorClient.CONFIG.serverAddresses;
+        String mine = typed.get(scope);
+        return mine != null && mine.equalsIgnoreCase(typed.get(g.server));
     }
 
     /** Whether {@code player} owns one of this player's groups on the server they are on. */
@@ -330,7 +341,7 @@ public final class Groups {
         // history the relay gave it -- an admin's colour, say -- and reads the same on reopening.
         send("group-chat", "group", g.id, "text", text, "color", color, "echo", true);
         TeamConfig config = TeamLocatorClient.CONFIG;
-        config.lastGroupSent = g.id;
+        TeamConfig.used(config.recentGroupsSent, g.id);
         config.save();
         return true;
     }
@@ -513,10 +524,11 @@ public final class Groups {
             case "group-removed" -> {
                 String id = obj.get("group").getAsString();
                 onGame(() -> {
-                    groups.remove(id);
+                    Group gone = groups.remove(id);
                     online.remove(id);
                     chats.remove(id);
-                    TeamLocatorClient.CONFIG.groupPrefs.remove(id);
+                    TeamLocatorClient.CONFIG.forgetGroup(id, gone == null ? null : gone.server);
+                    TeamLocatorClient.CONFIG.save();
                     changed();
                 });
             }
@@ -558,7 +570,7 @@ public final class Groups {
                             || TeamLocatorClient.CONFIG.isBlocked(line.from()))) {
                         return; // our own, echoed back, or from someone we don't hear
                     }
-                    TeamLocatorClient.CONFIG.lastGroupReceived = id;
+                    TeamConfig.used(TeamLocatorClient.CONFIG.recentGroupsReceived, id);
                     TeamLocatorClient.CONFIG.save();
                 });
             }

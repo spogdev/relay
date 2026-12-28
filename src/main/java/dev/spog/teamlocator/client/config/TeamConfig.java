@@ -138,13 +138,32 @@ public class TeamConfig extends TrustConfig {
     public ChatForwarding chatForwarding = ChatForwarding.ENABLED;
     /** The on/off setting {@link #chatForwarding} replaced, read once from an older config and then dropped. */
     public Boolean groupChatForwarding;
-    /** The group ids {@link #defaultGroupChat} picks from; kept up to date as messages go by. */
-    public String lastGroupSent;
-    public String lastGroupReceived;
+    /**
+     * Group ids in the order last written to, and last heard from, newest last: what
+     * {@link #defaultGroupChat} picks from.
+     */
+    public java.util.List<String> recentGroupsSent = new java.util.ArrayList<>();
+    public java.util.List<String> recentGroupsReceived = new java.util.ArrayList<>();
 
-    /** The id of the group {@link #defaultGroupChat} picks just now, or null before there is one. */
+    /** Moves {@code group} to the newest end of {@code recent}. */
+    public static void used(java.util.List<String> recent, String group) {
+        recent.remove(group);
+        recent.add(group);
+    }
+
+    /**
+     * The id of the group {@link #defaultGroupChat} picks just now among those of the server being
+     * played on, or null before there is one.
+     */
     public String defaultGroupId() {
-        return defaultGroupChat == DefaultGroupChat.LAST_RECEIVED ? lastGroupReceived : lastGroupSent;
+        var recent = defaultGroupChat == DefaultGroupChat.LAST_RECEIVED ? recentGroupsReceived : recentGroupsSent;
+        for (int i = recent.size() - 1; i >= 0; i--) {
+            var group = dev.spog.teamlocator.client.groups.Groups.get(recent.get(i));
+            if (group != null && dev.spog.teamlocator.client.groups.Groups.isHere(group)) {
+                return group.id;
+            }
+        }
+        return null;
     }
 
     /** Who may invite this player to a group; anyone else's invites are declined as they come. */
@@ -378,6 +397,30 @@ public class TeamConfig extends TrustConfig {
     }
 
     public java.util.Map<String, GroupPrefs> groupPrefs = new java.util.HashMap<>();
+    /**
+     * What was set on members in groups since left, by the group's server, so that a synced mute
+     * or hiding outlasts the group it was set in. Counts only as far as syncing reaches.
+     */
+    public java.util.Map<String, GroupPrefs> leftGroupPrefs = new java.util.HashMap<>();
+
+    /** Drops a group this player is no longer in, keeping what was set on its members. */
+    public void forgetGroup(String id, String server) {
+        GroupPrefs was = groupPrefs.remove(id);
+        if (was == null || isEmpty(was.mutedMembers) && isEmpty(was.hiddenMembers)) {
+            return;
+        }
+        GroupPrefs left = leftGroupPrefs.computeIfAbsent(server == null ? "" : server, k -> new GroupPrefs());
+        if (was.mutedMembers != null) {
+            left.mutedMembers.addAll(was.mutedMembers);
+        }
+        if (was.hiddenMembers != null) {
+            left.hiddenMembers.addAll(was.hiddenMembers);
+        }
+    }
+
+    private static boolean isEmpty(Set<String> set) {
+        return set == null || set.isEmpty();
+    }
 
     /**
      * How far muting a member, or not sharing with them, reaches beyond the group whose page the
@@ -423,6 +466,22 @@ public class TeamConfig extends TrustConfig {
         return ids;
     }
 
+    /** The settings that count in {@code group}: those of the groups synced with it, and of ones left. */
+    private List<GroupPrefs> reached(dev.spog.teamlocator.client.groups.Group group,
+                                     java.util.Collection<dev.spog.teamlocator.client.groups.Group> all) {
+        List<GroupPrefs> list = new java.util.ArrayList<>();
+        for (String id : syncedWith(group, all)) {
+            list.add(groupPrefs.get(id));
+        }
+        if (permissionSync == PermissionSync.GLOBAL) {
+            list.addAll(leftGroupPrefs.values());
+        } else if (permissionSync == PermissionSync.GROUPS) {
+            list.add(leftGroupPrefs.get(group.server));
+        }
+        list.removeIf(java.util.Objects::isNull);
+        return list;
+    }
+
     /**
      * Whether {@code member} is muted (or, with {@code hidden}, not shared with) in {@code group}:
      * by its own switch, or that of any group synced with it. Any one is enough, so turning
@@ -430,9 +489,8 @@ public class TeamConfig extends TrustConfig {
      */
     boolean restricted(dev.spog.teamlocator.client.groups.Group group, String member, boolean hidden,
                        java.util.Collection<dev.spog.teamlocator.client.groups.Group> all) {
-        for (String id : syncedWith(group, all)) {
-            GroupPrefs p = groupPrefs.get(id);
-            Set<String> set = p == null ? null : hidden ? p.hiddenMembers : p.mutedMembers;
+        for (GroupPrefs p : reached(group, all)) {
+            Set<String> set = hidden ? p.hiddenMembers : p.mutedMembers;
             if (set != null && set.contains(member)) {
                 return true;
             }
@@ -440,16 +498,19 @@ public class TeamConfig extends TrustConfig {
         return false;
     }
 
-    /** Flips what {@link #restricted} answers, on every group synced with {@code group}. */
+    /** Flips what {@link #restricted} answers, everywhere {@code group}'s switch reaches. */
     void toggle(dev.spog.teamlocator.client.groups.Group group, String member, boolean hidden,
                 java.util.Collection<dev.spog.teamlocator.client.groups.Group> all) {
-        boolean on = !restricted(group, member, hidden, all);
-        for (String id : syncedWith(group, all)) {
-            GroupPrefs p = prefs(id);
+        if (!restricted(group, member, hidden, all)) {
+            for (String id : syncedWith(group, all)) {
+                GroupPrefs p = prefs(id);
+                (hidden ? p.hiddenMembers : p.mutedMembers).add(member);
+            }
+            return;
+        }
+        for (GroupPrefs p : reached(group, all)) {
             Set<String> set = hidden ? p.hiddenMembers : p.mutedMembers;
-            if (on) {
-                set.add(member);
-            } else {
+            if (set != null) {
                 set.remove(member);
             }
         }
@@ -537,8 +598,8 @@ public class TeamConfig extends TrustConfig {
 
     /** What {@link #resetSettings} leaves alone: the trust lists, and which one is in use. */
     private static final java.util.Set<String> KEPT_ON_RESET =
-            java.util.Set.of("relaySettings", "groupPrefs", "nicknames", "blocked",
-                    "lastGroupSent", "lastGroupReceived", "knownServers",
+            java.util.Set.of("relaySettings", "groupPrefs", "leftGroupPrefs", "nicknames", "blocked",
+                    "recentGroupsSent", "recentGroupsReceived", "knownServers",
                     "serverAddresses");
 
     /**
@@ -579,6 +640,9 @@ public class TeamConfig extends TrustConfig {
         if (blocked == null) blocked = new java.util.LinkedHashMap<>();
         if (relaySettings != null) relaySettings.clean();
         if (groupPrefs == null) groupPrefs = new java.util.HashMap<>();
+        if (leftGroupPrefs == null) leftGroupPrefs = new java.util.HashMap<>();
+        if (recentGroupsSent == null) recentGroupsSent = new java.util.ArrayList<>();
+        if (recentGroupsReceived == null) recentGroupsReceived = new java.util.ArrayList<>();
         if (nicknames == null) nicknames = new java.util.HashMap<>();
         if (pathFindingMode == null) pathFindingMode = PathFindingMode.KEYBIND;
         if (pathPearls == null) pathPearls = PathPearls.AUTO;

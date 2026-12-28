@@ -655,7 +655,12 @@ public final class RelayClient {
                 }
             }
             MinecraftClient mc = MinecraftClient.getInstance();
-            mc.execute(() -> RelayChatMessages.show(mc, sender, text, recipients));
+            mc.execute(() -> {
+                // Another world's: every singleplayer world is one scope to the relay.
+                if (!mc.isInSingleplayer()) {
+                    RelayChatMessages.show(mc, sender, text, recipients);
+                }
+            });
         } catch (RuntimeException e) {
             TeamLocatorConstants.LOGGER.debug("Bad chat frame: {}", e.toString());
         }
@@ -675,7 +680,11 @@ public final class RelayClient {
             String dimension = obj.has("dimension")
                     ? obj.get("dimension").getAsString() : "minecraft:overworld";
             MinecraftClient mc = MinecraftClient.getInstance();
-            mc.execute(() -> RelayChatMessages.showWaypoint(sender, name, x, y, z, dimension));
+            mc.execute(() -> {
+                if (!mc.isInSingleplayer()) {
+                    RelayChatMessages.showWaypoint(sender, name, x, y, z, dimension);
+                }
+            });
         } catch (RuntimeException e) {
             TeamLocatorConstants.LOGGER.debug("Bad waypoint frame: {}", e.toString());
         }

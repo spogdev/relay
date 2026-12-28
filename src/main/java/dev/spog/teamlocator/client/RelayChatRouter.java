@@ -50,12 +50,17 @@ public final class RelayChatRouter {
                     .formatted(Formatting.RED));
             return true;
         }
+        if ("singleplayer".equals(TeamConfig.currentRelayScope())) {
+            // Every singleplayer world goes by one name, so this would reach other people's.
+            RelayChat.send(Text.literal("Relay chat doesn't work in singleplayer — message not sent.")
+                    .formatted(Formatting.RED));
+            return true;
+        }
         Group group = Groups.get(config.defaultGroupId());
-        if (group != null && Groups.isHere(group)) {
+        if (group != null) {
             Groups.sendChat(group, text);
         } else {
-            // No group picked yet, or the one picked is on another server: everyone in a group
-            // with us here gets it.
+            // No group of this server's picked yet: everyone in a group with us here gets it.
             TeamLocatorClient.RELAY.sendChat(text);
         }
         return true;

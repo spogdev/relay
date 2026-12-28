@@ -229,6 +229,14 @@ public final class RelayRouter {
     }
 
     /**
+     * Who chat and waypoints from {@code sender} can reach: their scope, except singleplayer, which
+     * is every singleplayer world at once.
+     */
+    private Iterable<Session> listeners(Session sender) {
+        return "singleplayer".equals(sender.scope()) ? List.of() : registry.sessionsInScope(sender.scope());
+    }
+
+    /**
      * Fan a chat message out to everyone who mutually alert-trusts the sender in the same scope.
      *
      * <p>Same trust rule as pings — both parties must have each other in their alert list — because
@@ -243,7 +251,7 @@ public final class RelayRouter {
         UUID senderId = sender.uuid();
         List<Session> targets = new ArrayList<>();
         List<String> recipients = new ArrayList<>();
-        for (Session viewer : registry.sessionsInScope(sender.scope())) {
+        for (Session viewer : listeners(sender)) {
             UUID viewerId = viewer.uuid();
             if (viewerId.equals(senderId)) {
                 continue; // echoed separately below, exempt from the trust rules
@@ -279,7 +287,7 @@ public final class RelayRouter {
         UUID senderId = sender.uuid();
         Messages.WaypointBroadcast payload = new Messages.WaypointBroadcast(
                 senderId.toString(), name, x, y, z, dimension);
-        for (Session viewer : registry.sessionsInScope(sender.scope())) {
+        for (Session viewer : listeners(sender)) {
             UUID viewerId = viewer.uuid();
             if (viewerId.equals(senderId)) {
                 continue;

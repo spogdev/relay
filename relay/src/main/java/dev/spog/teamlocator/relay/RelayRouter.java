@@ -9,6 +9,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.BiPredicate;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
@@ -45,6 +46,12 @@ public final class RelayRouter {
     private final Map<UUID, Set<UUID>> escapeTunnels = new ConcurrentHashMap<>();
 
     private final SessionRegistry registry;
+    /** Pairs no trust list can connect, as (from, to); none while trust lists are on. */
+    private volatile BiPredicate<UUID, UUID> cutOff = (from, to) -> false;
+
+    void limitTrust(BiPredicate<UUID, UUID> cutOff) {
+        this.cutOff = cutOff;
+    }
 
     public RelayRouter(SessionRegistry registry) {
         this.registry = registry;
@@ -71,12 +78,12 @@ public final class RelayRouter {
 
     /** True if {@code owner} shares their position with {@code viewer}. */
     private boolean shares(UUID owner, UUID viewer) {
-        return sharesWith.getOrDefault(owner, Set.of()).contains(viewer);
+        return sharesWith.getOrDefault(owner, Set.of()).contains(viewer) && !cutOff.test(owner, viewer);
     }
 
     /** True if {@code owner} extends alert trust to {@code peer} (gates ping delivery). */
     private boolean alerts(UUID owner, UUID peer) {
-        return alertsWith.getOrDefault(owner, Set.of()).contains(peer);
+        return alertsWith.getOrDefault(owner, Set.of()).contains(peer) && !cutOff.test(owner, peer);
     }
 
     /**

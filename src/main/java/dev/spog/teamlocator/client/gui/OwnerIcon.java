@@ -13,11 +13,10 @@ public final class OwnerIcon {
     private static final Identifier CROWN =
             Identifier.of(TeamLocatorConstants.MOD_ID, "textures/owner.png");
     private static final int GOLD = 0xFFC83D;
-    /** A pixel taller than a capital letter at each end, so its middle can sit on the text's. */
-    private static final int WIDTH = 10;
-    private static final int HEIGHT = 9;
+    /** The texture's size, drawn one for one: its seven rows of crown cover a capital letter's. */
+    private static final int SIZE = 8;
     /** How far the crown moves the name along: itself and the gap after it. */
-    public static final int SPACE = WIDTH + 3;
+    public static final int SPACE = SIZE + 3;
 
     private OwnerIcon() {
     }
@@ -29,7 +28,7 @@ public final class OwnerIcon {
 
     /** The same, faded to {@code alpha}. */
     public static void draw(DrawContext graphics, int x, int textY, int alpha) {
-        graphics.drawTexture(RenderPipelines.GUI_TEXTURED, CROWN, x, textY - 1, 0, 0, WIDTH, HEIGHT, WIDTH, HEIGHT,
+        graphics.drawTexture(RenderPipelines.GUI_TEXTURED, CROWN, x, textY, 0, 0, SIZE, SIZE, SIZE, SIZE,
                 (alpha << 24) | GOLD);
     }
 }

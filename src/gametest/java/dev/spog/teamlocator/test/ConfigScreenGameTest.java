@@ -170,12 +170,56 @@ public class ConfigScreenGameTest implements FabricClientGameTest {
         });
         context.waitTicks(5);
 
+        doneBeatsWhatIsBehindIt(context);
         relayControlsTheScreen(context);
 
         // The harness requires the client to end on the title screen, so one
         // test cannot leave a screen open for the next to trip over.
         context.setScreen(TitleScreen::new);
         context.waitForScreen(TitleScreen.class);
+    }
+
+    /**
+     * On a window short enough that the Groups tab scrolls, its dropdowns and switch pass under
+     * Done; at every scroll position a click on Done must still close the screen.
+     */
+    private static void doneBeatsWhatIsBehindIt(ClientGameTestContext context) {
+        context.runOnClient(client -> {
+            client.options.guiScale().set(3);
+            client.resizeGui();
+        });
+        for (int notches = 0; notches <= 12; notches++) {
+            TeamLocatorConfigScreen screen = context.computeOnClient(client ->
+                    new TeamLocatorConfigScreen(null, TeamLocatorClient.CONFIG));
+            context.setScreen(() -> screen);
+            context.runOnClient(client -> screen.openTabForTest(TeamLocatorConfigScreen.Tab.GROUPS));
+            context.waitTicks(2);
+            double scale = context.computeOnClient(client -> (double) client.getWindow().getGuiScale());
+            SporeButton done = context.computeOnClient(client -> screen.children().stream()
+                    .filter(SporeButton.class::isInstance).map(SporeButton.class::cast)
+                    .filter(b -> b.getMessage().getString().equals("Done"))
+                    .findFirst().orElseThrow());
+            context.getInput().setCursorPos((done.getX() + done.getWidth() / 2.0) * scale,
+                    (done.getY() + done.getHeight() / 2.0) * scale);
+            for (int i = 0; i < notches; i++) {
+                context.getInput().scroll(-1.0);
+                context.waitTick();
+            }
+            context.waitTicks(3);
+            if (notches == 3) {
+                context.takeScreenshot("relay-done-over-rows");
+            }
+            context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
+            context.waitTicks(3);
+            check(context.computeOnClient(client -> client.screen != screen),
+                    "Done closes the screen after " + notches + " notches of scrolling");
+        }
+        context.getInput().setCursorPos(0, 0);
+        context.runOnClient(client -> {
+            client.options.guiScale().set(1);
+            client.resizeGui();
+        });
+        context.waitTicks(3);
     }
 
     /**

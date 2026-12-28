@@ -239,6 +239,12 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
         return everyServer ? super.panelFill() : 0xE612171E;
     }
 
+    /** The panel's own see-through, a few shades lighter. */
+    @Override
+    protected int selectedTabFill() {
+        return everyServer ? 0x50485260 : 0xE6252D39;
+    }
+
     /** The dark box the cards and the chat sit in. */
     private int boxFill() {
         return everyServer ? 0x500B0F14 : 0xE60B0F14;

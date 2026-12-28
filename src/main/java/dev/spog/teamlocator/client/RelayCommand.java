@@ -208,6 +208,14 @@ public final class RelayCommand {
     }
 
     private static void join(Groups.Invite invite) {
+        // Asked again: time has passed if the player was answering questions.
+        if (!connected()) {
+            return;
+        }
+        if (Groups.invites().stream().noneMatch(i -> i.group().equals(invite.group()))) {
+            RelayChat.send(RelayLang.text("relay.command.group.no_invite", RelayChat.value(invite.name())));
+            return;
+        }
         Groups.answer(invite, true);
         RelayChat.send(RelayLang.text("relay.command.group.accepted", RelayChat.value(invite.name())));
     }

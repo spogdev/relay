@@ -1,6 +1,7 @@
 package dev.spog.teamlocator.test;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import dev.spog.teamlocator.client.JoinChecks;
 import dev.spog.teamlocator.client.Mentions;
 import dev.spog.teamlocator.client.SeenPlayers;
 import dev.spog.teamlocator.client.Skins;
@@ -369,8 +370,8 @@ public class GroupsGameTest implements FabricClientGameTest {
                     TeamConfig config = TeamLocatorClient.CONFIG;
                     config.chatForwarding = TeamConfig.ChatForwarding.ENABLED;
                     config.defaultGroupChat = TeamConfig.DefaultGroupChat.LAST_SENT;
-                    config.lastGroupSent = "w1";
-                    config.lastGroupReceived = "a1";
+                    config.recentGroupsSent = new ArrayList<>(java.util.List.of("w1"));
+                    config.recentGroupsReceived = new ArrayList<>(java.util.List.of("a1"));
                     dev.spog.teamlocator.client.RelayChatMessages.showWaypoint(mate, "Base", 120, 64, -340, "minecraft:overworld");
                     check(chatHas("[Miners] Waypoint: Base @ 120, 64, -340 [Add]"),
                             "a member's waypoint is headed by the group they share");
@@ -493,6 +494,21 @@ public class GroupsGameTest implements FabricClientGameTest {
             check(!chatHas("from another server") && chatHas("from this server"),
                     "only this server's groups reach the game's chat");
 
+            config.recentGroupsSent = new ArrayList<>(java.util.List.of("s1", "s3"));
+            check("s1".equals(config.defaultGroupId()),
+                    "the chat prefix never picks another server's group, got " + config.defaultGroupId());
+            Group rotated = group("s9", "Rotated", "9.9.9.9:25565", "Test Server", self, true);
+            check(!Groups.isHere(rotated), "another IP is another server");
+            String typedHere = config.serverAddresses.put(scope, "play.example");
+            config.serverAddresses.put("9.9.9.9:25565", "play.example");
+            check(Groups.isHere(rotated), "unless both are the address the player typed");
+            config.serverAddresses.remove("9.9.9.9:25565");
+            if (typedHere == null) {
+                config.serverAddresses.remove(scope);
+            } else {
+                config.serverAddresses.put(scope, typedHere);
+            }
+
             config.permissionSync = TeamConfig.PermissionSync.DISABLED;
             config.toggleMemberMuted(Groups.get("s1"), JEB.toString());
             check(!config.mutedPingSet().contains(JEB), "muted in one group only, still heard");
@@ -505,6 +521,9 @@ public class GroupsGameTest implements FabricClientGameTest {
             config.block(NOTCH, "Notch");
             Groups.receiveForTest(Groups.get("s1"), NOTCH, "Notch", "blocked words");
             check(!chatHas("blocked words"), "a blocked player's message is not forwarded");
+            check(JoinChecks.blockedIn(config, new Groups.Invite("s5", "Old", "Test Server", scope, "Notch",
+                    NOTCH.toString())).equals(java.util.List.of("Notch")),
+                    "a blocked owner is noticed even when the relay lists no members");
             Groups.chatForTest(Groups.get("s1"), NOTCH, "Notch", "also blocked");
             Groups.chatForTest(Groups.get("s1"), JEB, "jeb_", "still here");
         });
@@ -583,7 +602,8 @@ public class GroupsGameTest implements FabricClientGameTest {
     private static void click(ClientGameTestContext context, RelayMenuScreen menu, int which) {
         int[] at = context.computeOnClient(client -> menu.askForTest()[which]);
         context.getInput().setCursorPos((at[0] + at[2]) / 2.0, (at[1] + at[3]) / 2.0);
-        context.waitTicks(2);
+        // Long enough apart that the game does not take it for a double click.
+        context.waitTicks(10);
         context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
         context.waitTicks(3);
         context.getInput().setCursorPos(0, 0);

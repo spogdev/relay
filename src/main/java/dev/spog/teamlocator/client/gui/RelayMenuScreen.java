@@ -421,6 +421,9 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
     private void drawBlocked(Body body) {
         body.section(RelayLang.text("relay.blocked.section"));
         drawHeadingButton(body, RelayLang.text("relay.blocked.add"), this::openBlock);
+        if (blockMissing != null) {
+            body.label(RelayLang.text("relay.config.lookup_failed", blockMissing));
+        }
         if (config.blocked.isEmpty()) {
             body.label(RelayLang.text("relay.blocked.none"));
             return;
@@ -447,7 +450,11 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
         }
     }
 
+    /** The name Block last failed to find, said on the page until it is used again. */
+    private String blockMissing;
+
     private void openBlock() {
+        blockMissing = null;
         inviteTo = null;
         suggestBox = blockName;
         suggestions = List.of();
@@ -460,29 +467,33 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
                 config.block(id, name);
                 config.save();
             }
-        });
+        }, () -> blockMissing = typed.trim());
     }
 
     /** Finds who {@code typed} is: in the tab list, else seen on {@code server}, else by looking them up. */
-    private static void resolve(String server, String typed, BiConsumer<UUID, String> found) {
+    private static void resolve(String server, String typed, BiConsumer<UUID, String> found, Runnable missing) {
         String name = typed.trim();
         if (name.isEmpty()) {
             return;
         }
         PlayerInfo listed = Minecraft.getInstance().getConnection() != null
                 ? Minecraft.getInstance().getConnection().getPlayerInfo(name) : null;
-        if (listed != null) {
+        // Only a Mojang UUID (version 4) will do: an offline-mode server makes its own up, which no
+        // relay message carries.
+        if (listed != null && listed.getProfile().id().version() == 4) {
             found.accept(listed.getProfile().id(), listed.getProfile().name());
             return;
         }
         SeenPlayers.Seen seen = SeenPlayers.named(server, name);
-        if (seen != null) {
+        if (seen != null && seen.id().version() == 4) {
             found.accept(seen.id(), seen.name());
             return;
         }
         NameLookup.resolve(name).whenComplete((resolved, err) -> Minecraft.getInstance().execute(() -> {
             if (resolved != null) {
                 found.accept(resolved.id(), resolved.name());
+            } else {
+                missing.run();
             }
         }));
     }
@@ -857,7 +868,12 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
     /** Over the popup, which the screen draws last of all, so after everything it draws. */
     @Override
     public void extractRenderState(GuiGraphicsExtractor graphics) {
-        super.extractRenderState(graphics);
+        // With a question open nothing under it lights up.
+        if (asking != null) {
+            graphics.extractWithoutMouse(() -> super.extractRenderState(graphics));
+        } else {
+            super.extractRenderState(graphics);
+        }
         suggestionsArea = null;
         if (asking != null) {
             drawAsk(graphics, graphics.mouseX(), graphics.mouseY());
@@ -902,7 +918,8 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubled) {
         if (asking != null) {
-            if (event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
+            // Not a double click's second half, which would answer the next question unread.
+            if (event.button() == InputConstants.MOUSE_BUTTON_LEFT && !doubled) {
                 if (within(askCheck, event.x(), event.y())) {
                     MenuControls.clicking(() -> dontAskAgain = !dontAskAgain).run();
                 } else if (within(askAbort, event.x(), event.y())) {
@@ -1700,7 +1717,7 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
 
     private void invite(Group g, String name) {
         if (g != null) {
-            resolve(g.server, name, (id, found) -> Groups.invite(g, id, found));
+            resolve(g.server, name, (id, found) -> Groups.invite(g, id, found), () -> { });
         }
     }
 

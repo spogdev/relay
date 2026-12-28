@@ -693,8 +693,14 @@ public final class Messages {
         /** The owner's name, and UUID. */
         public String from;
         public String fromId;
+        /** Whether members share coordinates, and who they are: what joining would mean. */
+        public boolean sharing;
+        public List<GroupMember> members;
 
-        public GroupInvite(String group, String name, String label, String server, String from, String fromId) {
+        public GroupInvite(String group, String name, String label, String server, String from, String fromId,
+                           boolean sharing, List<GroupMember> members) {
+            this.sharing = sharing;
+            this.members = members;
             this.fromId = fromId;
             this.group = group;
             this.name = name;

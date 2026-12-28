@@ -51,10 +51,11 @@ public final class RelayChatRouter {
             return true;
         }
         Group group = Groups.get(config.defaultGroupId());
-        if (group != null) {
+        if (group != null && Groups.isHere(group)) {
             Groups.sendChat(group, text);
         } else {
-            // No group picked yet: everyone in a group with us here gets it.
+            // No group picked yet, or the one picked is on another server: everyone in a group
+            // with us here gets it.
             TeamLocatorClient.RELAY.sendChat(text);
         }
         return true;

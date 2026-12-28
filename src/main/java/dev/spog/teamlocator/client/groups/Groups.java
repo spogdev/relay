@@ -48,8 +48,21 @@ public final class Groups {
     private static final Path PATH = FabricLoader.getInstance().getConfigDir()
             .resolve(TeamLocatorConstants.MOD_ID + "-groups.json");
 
-    /** One open invite: the group's id, name, server and owner. */
-    public record Invite(String group, String name, String label, String server, String from, String fromId) {
+    /**
+     * One open invite: the group's id, name, server and owner, whether it shares coordinates, and
+     * who is in it. The last two are null from a relay too old to send them.
+     */
+    public record Invite(String group, String name, String label, String server, String from, String fromId,
+                         Boolean sharing, List<Group.Member> members) {
+        public Invite(String group, String name, String label, String server, String from, String fromId) {
+            this(group, name, label, server, from, fromId, null, null);
+        }
+
+        /** Whether the group shares coordinates; taken to when the relay doesn't say. */
+        public boolean shares() {
+            return sharing == null || sharing;
+        }
+
         /** The owner's UUID, or null from a relay too old to send it. */
         public UUID fromUuid() {
             try {
@@ -119,6 +132,11 @@ public final class Groups {
             }
         }
         return list;
+    }
+
+    /** Whether {@code g} is a group on the server this player is on. */
+    public static boolean isHere(Group g) {
+        return g.server.equals(TeamConfig.currentRelayScope());
     }
 
     /** Whether {@code player} owns one of this player's groups on the server they are on. */
@@ -251,7 +269,7 @@ public final class Groups {
         send("group-answer", "group", invite.group(), "accept", accept);
         // Gone from the list now, rather than when the relay's new one comes back.
         List<Invite> rest = new ArrayList<>(invites);
-        rest.remove(invite);
+        rest.removeIf(i -> i.group().equals(invite.group()));
         invites = List.copyOf(rest);
     }
 
@@ -324,13 +342,14 @@ public final class Groups {
             lines.subList(0, lines.size() - CHAT_KEPT).clear();
         }
         TeamConfig config = TeamLocatorClient.CONFIG;
-        if (muted(g, line.from())) {
+        if (muted(g, line.from()) || line.message() && config.isBlocked(line.from())) {
             return;
         }
         boolean mention = line.message() && !line.from().equals(self()) && Mentions.mentionsMe(line.text());
         boolean reading = dev.spog.teamlocator.client.gui.RelayMenuScreen.showingChat(g.id);
         // Not into the game's chat as well while the player is reading the group's own.
-        boolean forward = !reading && switch (config.chatForwarding) {
+        // Only the groups of the server being played on reach its chat.
+        boolean forward = !reading && isHere(g) && switch (config.chatForwarding) {
             case ENABLED -> true;
             case DISABLED -> false;
             case MENTIONS_ONLY -> mention;
@@ -433,8 +452,8 @@ public final class Groups {
     /** Whether this player has muted the group, or the member within it. */
     private static boolean muted(Group g, UUID member) {
         TeamConfig.GroupPrefs prefs = TeamLocatorClient.CONFIG.groupPrefs.get(g.id);
-        return prefs != null && (prefs.muted
-                || (prefs.mutedMembers != null && prefs.mutedMembers.contains(String.valueOf(member))));
+        return (prefs != null && prefs.muted)
+                || TeamLocatorClient.CONFIG.memberMuted(g, String.valueOf(member));
     }
 
     /** The cached revisions, sent once the relay has let us in. */
@@ -535,8 +554,9 @@ public final class Groups {
                         return;
                     }
                     addChat(g, line);
-                    if (line.from() != null && line.from().equals(self())) {
-                        return; // our own, echoed back
+                    if (line.from() != null && (line.from().equals(self())
+                            || TeamLocatorClient.CONFIG.isBlocked(line.from()))) {
+                        return; // our own, echoed back, or from someone we don't hear
                     }
                     TeamLocatorClient.CONFIG.lastGroupReceived = id;
                     TeamLocatorClient.CONFIG.save();

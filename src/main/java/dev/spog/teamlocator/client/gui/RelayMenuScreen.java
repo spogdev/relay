@@ -10,6 +10,7 @@ import dev.spog.spore.ui.theme.SporeDraw;
 import dev.spog.spore.ui.theme.SporeTheme;
 import dev.spog.spore.ui.widget.SporeTextBox;
 import dev.spog.teamlocator.TeamLocatorConstants;
+import dev.spog.teamlocator.client.JoinChecks;
 import dev.spog.teamlocator.client.RelayLang;
 import dev.spog.teamlocator.client.SeenPlayers;
 import dev.spog.teamlocator.client.TeamLocatorClient;
@@ -36,6 +37,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.BiConsumer;
 
 /**
  * The Relay menu: the player's groups and the invites waiting for them, in a popup over the game.
@@ -53,7 +55,8 @@ import java.util.UUID;
 public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
     public enum Tab implements SporeTab {
         GROUPS("relay.menu.tab.groups"),
-        INVITES("relay.menu.tab.invites");
+        INVITES("relay.menu.tab.invites"),
+        BLOCKED("relay.menu.tab.blocked");
 
         private final String key;
 
@@ -136,6 +139,7 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
     private final SporeTextBox renameBox;
     private final SporeTextBox nickBox;
     private final SporeTextBox chatBox;
+    private final SporeTextBox blockName;
 
     /** The group whose chat is showing, or null for the list. */
     private String chatFor;
@@ -185,6 +189,9 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
         });
         createName.setMaxLength(24);
         createName.setHint(RelayLang.text("relay.groups.new.hint"));
+        blockName = new SporeTextBox(font, 130, RelayLang.text("relay.blocked.add"), this::suggestBlock);
+        blockName.setMaxLength(16);
+        blockName.setHint(RelayLang.text("relay.config.add_player"));
         inviteName = new SporeTextBox(font, 130, RelayLang.text("relay.groups.invite"), this::suggest);
         inviteName.setMaxLength(16);
         inviteName.setHint(RelayLang.text("relay.config.add_player"));
@@ -213,6 +220,7 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
         register(renameBox);
         register(nickBox);
         register(chatBox);
+        register(blockName);
     }
 
     @Override
@@ -225,10 +233,19 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
         return everyServer ? Integer.MAX_VALUE : POPUP_HEIGHT;
     }
 
-    /** Solid, so the world behind the popup does not show through its rows. */
+    /** From the multiplayer screen, as see-through as any Spore menu; in game, only slightly. */
     @Override
     protected int panelFill() {
-        return 0xFF12171E;
+        return everyServer ? super.panelFill() : 0xE612171E;
+    }
+
+    /** The dark box the cards and the chat sit in. */
+    private int boxFill() {
+        return everyServer ? 0x500B0F14 : 0xE60B0F14;
+    }
+
+    private int cardFill() {
+        return everyServer ? SporeTheme.CARD_FILL : 0xE613181F;
     }
 
     @Override
@@ -330,6 +347,7 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
         faceTip = null;
         switch (tab) {
             case INVITES -> drawInvites(body);
+            case BLOCKED -> drawBlocked(body);
             case GROUPS -> {
                 Group open = settingsFor != null ? Groups.get(settingsFor) : null;
                 Group chat = chatFor != null ? Groups.get(chatFor) : null;
@@ -384,13 +402,240 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
 
     /** Create, at the right end of the heading just drawn, centred on its text. */
     private void drawCreateButton(Body body) {
+        drawHeadingButton(body, RelayLang.text("relay.groups.create"), () -> prompt(
+                RelayLang.text("relay.groups.create.prompt"), createName, RelayLang.text("relay.groups.create"),
+                this::createGroup));
+    }
+
+    private void drawHeadingButton(Body body, Component label, Runnable onPress) {
         // section() left the row a line and 10px under the heading's top.
         int headingTop = body.y() - body.font().lineHeight - 10;
         int width = 70;
         int top = headingTop + 4 - SporeTheme.CONTROL_H / 2;
-        MenuControls.drawButton(body, body.controlX(width), top, width, RelayLang.text("relay.groups.create"),
-                MenuControls.Tone.GO, () -> prompt(RelayLang.text("relay.groups.create.prompt"), createName,
-                        RelayLang.text("relay.groups.create"), this::createGroup));
+        MenuControls.drawButton(body, body.controlX(width), top, width, label, MenuControls.Tone.GO, onPress);
+    }
+
+    // ------------------------------------------------------------ blocked players
+
+    /** The blocked players, a row each with Unblock, and Block to add one by name. */
+    private void drawBlocked(Body body) {
+        body.section(RelayLang.text("relay.blocked.section"));
+        drawHeadingButton(body, RelayLang.text("relay.blocked.add"), this::openBlock);
+        if (config.blocked.isEmpty()) {
+            body.label(RelayLang.text("relay.blocked.none"));
+            return;
+        }
+        List<Map.Entry<String, String>> players = new ArrayList<>(config.blocked.entrySet());
+        players.sort(Map.Entry.comparingByValue(String.CASE_INSENSITIVE_ORDER));
+        for (Map.Entry<String, String> player : players) {
+            UUID id;
+            try {
+                id = UUID.fromString(player.getKey());
+            } catch (IllegalArgumentException e) {
+                continue;
+            }
+            if (body.rowHovered()) {
+                body.highlightRow();
+            }
+            MenuControls.drawFaceAndName(body.graphics(), body.font(), id, player.getValue(), body.x(), body.y(),
+                    SporeTheme.LABEL_COLOR, false);
+            MenuControls.drawDangerText(body, RelayLang.text("relay.blocked.remove"), () -> {
+                config.unblock(id);
+                config.save();
+            });
+            body.advance(SporeTheme.ROW_HEIGHT);
+        }
+    }
+
+    private void openBlock() {
+        inviteTo = null;
+        suggestBox = blockName;
+        suggestions = List.of();
+        prompt(RelayLang.text("relay.blocked.prompt"), blockName, RelayLang.text("relay.blocked.add"), this::block);
+    }
+
+    private void block(String typed) {
+        resolve(TeamConfig.currentRelayScope(), typed, (id, name) -> {
+            if (!id.equals(Groups.self())) {
+                config.block(id, name);
+                config.save();
+            }
+        });
+    }
+
+    /** Finds who {@code typed} is: in the tab list, else seen on {@code server}, else by looking them up. */
+    private static void resolve(String server, String typed, BiConsumer<UUID, String> found) {
+        String name = typed.trim();
+        if (name.isEmpty()) {
+            return;
+        }
+        PlayerInfo listed = Minecraft.getInstance().getConnection() != null
+                ? Minecraft.getInstance().getConnection().getPlayerInfo(name) : null;
+        if (listed != null) {
+            found.accept(listed.getProfile().id(), listed.getProfile().name());
+            return;
+        }
+        SeenPlayers.Seen seen = SeenPlayers.named(server, name);
+        if (seen != null) {
+            found.accept(seen.id(), seen.name());
+            return;
+        }
+        NameLookup.resolve(name).whenComplete((resolved, err) -> Minecraft.getInstance().execute(() -> {
+            if (resolved != null) {
+                found.accept(resolved.id(), resolved.name());
+            }
+        }));
+    }
+
+    // ------------------------------------------------------------ before joining
+
+    /** A question to answer before joining a group, with a "Don't show this again" box if dismissable. */
+    private record Ask(Component title, Component message, boolean dismissable, Runnable onJoin,
+                       Runnable onAbort) {
+    }
+
+    private Ask asking;
+    private boolean dontAskAgain;
+    /** Where the question's buttons and box were last drawn: left, top, right, bottom. */
+    private int[] askAbort;
+    private int[] askJoin;
+    private int[] askCheck;
+
+    /**
+     * Asks whatever should be asked before {@code invite} is taken -- blocked players in the group,
+     * then what joining shares -- and runs {@code join} if every answer is Join.
+     *
+     * @param done run once the player has answered, either way
+     */
+    public void askToJoin(Groups.Invite invite, Runnable join, Runnable done) {
+        Runnable finish = () -> {
+            join.run();
+            done.run();
+        };
+        Runnable sharing = () -> {
+            if (!JoinChecks.warnsSharing(config, invite)) {
+                finish.run();
+                return;
+            }
+            List<String> shared = new ArrayList<>();
+            shared.add(RelayLang.text("relay.config.share_location").getString());
+            if (config.shareArmor) {
+                shared.add(RelayLang.text("relay.config.share_armor").getString());
+            }
+            if (config.shareHealth) {
+                shared.add(RelayLang.text("relay.config.share_health").getString());
+            }
+            ask(new Ask(RelayLang.text("relay.join.sharing.title"),
+                    RelayLang.text("relay.join.sharing", JoinChecks.list(shared)), true, finish, done));
+        };
+        List<String> blocked = JoinChecks.blockedIn(config, invite);
+        if (blocked.isEmpty()) {
+            sharing.run();
+        } else {
+            ask(new Ask(RelayLang.text("relay.join.blocked.title"),
+                    RelayLang.text("relay.join.blocked", JoinChecks.list(blocked)), false, sharing, done));
+        }
+    }
+
+    private void ask(Ask next) {
+        asking = next;
+        dontAskAgain = false;
+        askAbort = askJoin = askCheck = null;
+        closeMenu();
+        suggestions = List.of();
+        setFocused(null);
+    }
+
+    private void answerAsk(boolean join) {
+        Ask was = asking;
+        asking = null;
+        // Remembered only on Join: after Abort it would join unasked next time.
+        if (join && was.dismissable() && dontAskAgain) {
+            config.shareWarningDismissed = true;
+            config.save();
+        }
+        (join ? was.onJoin() : was.onAbort()).run();
+    }
+
+    private void drawAsk(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
+        graphics.nextStratum();
+        graphics.fill(0, 0, width, height, SporeTheme.SCREEN_BACKDROP);
+        int pad = SporeTheme.CARD_PADDING;
+        int boxWidth = Math.min(260, width - 2 * SporeTheme.MARGIN);
+        var lines = font.split(asking.message(), boxWidth - 2 * pad);
+        int lineH = font.lineHeight + 2;
+        int checkH = asking.dismissable() ? 18 : 0;
+        int boxHeight = pad + lineH + 6 + lines.size() * lineH + pad + checkH + SporeTheme.CONTROL_H + pad;
+        int left = (width - boxWidth) / 2;
+        int top = (height - boxHeight) / 2;
+        SporeDraw.roundedPanel(graphics, left, top, left + boxWidth, top + boxHeight, SporeTheme.PANEL_RADIUS,
+                SporeTheme.CONTROL_FILL_ACTIVE | 0xFF000000, SporeTheme.CARD_BORDER);
+        int y = top + pad;
+        graphics.text(font, asking.title(), (width - font.width(asking.title())) / 2, y, SporeTheme.TITLE_COLOR,
+                false);
+        y += lineH + 6;
+        for (var line : lines) {
+            graphics.text(font, line, (width - font.width(line)) / 2, y, SporeTheme.TEXT_COLOR, false);
+            y += lineH;
+        }
+        y += pad;
+        if (asking.dismissable()) {
+            Component again = RelayLang.text("relay.join.dont_show");
+            int rowWidth = 10 + 5 + font.width(again);
+            int x = (width - rowWidth) / 2;
+            askCheck = new int[] {x, y, x + rowWidth, y + 10};
+            boolean lit = within(askCheck, mouseX, mouseY);
+            // Two plain fills, not a panel: rounded corners at this size read as a radio button.
+            graphics.fill(x, y, x + 10, y + 10,
+                    lit ? SporeTheme.CONTROL_BORDER_ACTIVE : SporeTheme.LABEL_COLOR);
+            graphics.fill(x + 1, y + 1, x + 9, y + 9, SporeTheme.CONTROL_FILL | 0xFF000000);
+            if (dontAskAgain) {
+                graphics.blit(GuiPipeline.TEXTURED, ACCEPT, x + 1, y + 1, 0, 0, 8, 8, 8, 8, ONLINE_DOT);
+            }
+            graphics.text(font, again, x + 15, y + 1, lit ? SporeTheme.TEXT_HOVER_COLOR : SporeTheme.LABEL_COLOR,
+                    false);
+            y += checkH;
+        }
+        int buttonWidth = 90;
+        askAbort = new int[] {width / 2 - buttonWidth - 4, y, width / 2 - 4, y + SporeTheme.CONTROL_H};
+        askJoin = new int[] {width / 2 + 4, y, width / 2 + 4 + buttonWidth, y + SporeTheme.CONTROL_H};
+        drawAskButton(graphics, askAbort, RelayLang.text("relay.join.abort"), false, mouseX, mouseY);
+        drawAskButton(graphics, askJoin, RelayLang.text("relay.join.join"), true, mouseX, mouseY);
+        if (within(askAbort, mouseX, mouseY) || within(askJoin, mouseX, mouseY)
+                || askCheck != null && within(askCheck, mouseX, mouseY)) {
+            graphics.requestCursor(CursorTypes.POINTING_HAND);
+        }
+    }
+
+    private void drawAskButton(GuiGraphicsExtractor graphics, int[] at, Component label, boolean go, int mouseX,
+                               int mouseY) {
+        boolean hovered = within(at, mouseX, mouseY);
+        int fill = go ? (hovered ? SporeTheme.GO_FILL_HOVER : SporeTheme.GO_FILL)
+                : (hovered ? SporeTheme.BUTTON_FILL_HOVER : SporeTheme.BUTTON_FILL);
+        int border = go ? (hovered ? SporeTheme.GO_TEXT : SporeTheme.GO_BORDER)
+                : (hovered ? SporeTheme.CONTROL_BORDER_ACTIVE : SporeTheme.CONTROL_BORDER);
+        SporeDraw.panel(graphics, at[0], at[1], at[2], at[3], fill, border);
+        SporeDraw.centered(graphics, font, label, at[0], at[1], at[2] - at[0], at[3] - at[1],
+                go ? SporeTheme.GO_TEXT : SporeTheme.BUTTON_TEXT);
+    }
+
+    private static boolean within(int[] box, double x, double y) {
+        return box != null && x >= box[0] && x < box[2] && y >= box[1] && y < box[3];
+    }
+
+    /** Opens the Block popup, for the client gametest. */
+    public void openBlockForTest() {
+        openBlock();
+    }
+
+    /** Where the open question's Abort, Join and box are, or null if none is open; for the client gametest. */
+    public int[][] askForTest() {
+        return asking == null ? null : new int[][] {askAbort, askJoin, askCheck};
+    }
+
+    /** The open question's words, or null; for the client gametest. */
+    public String askTextForTest() {
+        return asking == null ? null : asking.message().getString();
     }
 
     /**
@@ -407,7 +652,7 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
         int boxRight = body.right() - SporeTheme.CARD_PADDING;
         int boxBottom = body.viewBottom() - 6;
         SporeDraw.roundedPanel(gfx, boxLeft, boxTop, boxRight, boxBottom, SporeTheme.PANEL_RADIUS,
-                CARDS_BOX_FILL, SporeTheme.CARD_BORDER);
+                boxFill(), SporeTheme.CARD_BORDER);
         invitesArea = new int[] {boxLeft, boxTop, boxRight, boxBottom};
         if (invites.isEmpty()) {
             invitesScroll = 0;
@@ -449,7 +694,7 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
         GuiGraphicsExtractor gfx = body.graphics();
         var font = body.font();
         int bottom = top + ROW_H;
-        SporeDraw.roundedPanel(gfx, left, top, right, bottom, SporeTheme.PANEL_RADIUS, CARD_FILL,
+        SporeDraw.roundedPanel(gfx, left, top, right, bottom, SporeTheme.PANEL_RADIUS, cardFill(),
                 SporeTheme.CARD_BORDER);
         int mid = top + ROW_H / 2;
         int x = left + 6;
@@ -465,7 +710,7 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
         drawIconButton(body, declineLeft, buttonTop, REJECT, MARK, MenuControls.Tone.DANGER,
                 clickable ? () -> Groups.answer(invite, false) : () -> { });
         drawIconButton(body, acceptLeft, buttonTop, ACCEPT, MARK, MenuControls.Tone.GO,
-                clickable ? () -> Groups.answer(invite, true) : () -> { });
+                clickable ? () -> askToJoin(invite, () -> Groups.answer(invite, true), () -> { }) : () -> { });
 
         int textY = mid - 4;
         String name = SporeDraw.trim(font, invite.name(), (declineLeft - 8 - x) / 2);
@@ -537,6 +782,7 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
     private void openInvite(Group g) {
         finishRename(true);
         inviteTo = g;
+        suggestBox = inviteName;
         suggestions = List.of();
         prompt(RelayLang.text("relay.groups.invite.prompt"), inviteName, RelayLang.text("relay.groups.invite.send"),
                 typed -> invite(g, typed));
@@ -548,6 +794,8 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
     private static final int SUGGESTION_H = 18;
     /** The group the open Invite popup is for. */
     private Group inviteTo;
+    /** The box of the popup suggestions are for: Invite's or Block's. */
+    private SporeTextBox suggestBox;
     /** The players offered under the Invite popup's box, and the one the arrow keys are on, or -1. */
     private List<SeenPlayers.Seen> suggestions = List.of();
     private int suggestion = -1;
@@ -561,8 +809,26 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
         except.add(Groups.self());
         inviteTo.members.forEach(m -> except.add(safe(m)));
         inviteTo.invited.forEach(m -> except.add(safe(m)));
+        offer(inviteTo.server, typed, except);
+    }
+
+    private void suggestBlock(String typed) {
+        suggestion = -1;
+        List<UUID> except = new ArrayList<>();
+        except.add(Groups.self());
+        config.blocked.keySet().forEach(id -> {
+            try {
+                except.add(UUID.fromString(id));
+            } catch (IllegalArgumentException ignored) {
+                // not a uuid; skip
+            }
+        });
+        offer(TeamConfig.currentRelayScope(), typed, except);
+    }
+
+    private void offer(String server, String typed, List<UUID> except) {
         except.removeIf(java.util.Objects::isNull);
-        suggestions = SeenPlayers.matching(inviteTo.server, typed, except, SUGGESTIONS);
+        suggestions = SeenPlayers.matching(server, typed, except, SUGGESTIONS);
         // The whole name typed already: nothing left to suggest.
         if (suggestions.size() == 1 && suggestions.get(0).name().equals(typed.trim())) {
             suggestions = List.of();
@@ -570,13 +836,13 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
     }
 
     private void pickSuggestion(int index) {
-        inviteName.setValue(suggestions.get(index).name());
+        suggestBox.setValue(suggestions.get(index).name());
         suggestions = List.of();
     }
 
     /** Whether the list is up. The popup is the only place its box is ever shown. */
     private boolean suggesting() {
-        return !suggestions.isEmpty() && inviteName.widget().isVisible();
+        return !suggestions.isEmpty() && suggestBox != null && suggestBox.widget().isVisible();
     }
 
     /** The suggestion at this point, or -1. */
@@ -593,10 +859,14 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
     public void extractRenderState(GuiGraphicsExtractor graphics) {
         super.extractRenderState(graphics);
         suggestionsArea = null;
+        if (asking != null) {
+            drawAsk(graphics, graphics.mouseX(), graphics.mouseY());
+            return;
+        }
         if (!suggesting()) {
             return;
         }
-        var box = inviteName.widget();
+        var box = suggestBox.widget();
         int middle = box.getY() - 1 + box.getHeight() / 2;
         int top = middle + SporeTheme.CONTROL_H / 2 + 2;
         // The box is inset by 5 from the frame drawn around it.
@@ -631,6 +901,18 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
 
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubled) {
+        if (asking != null) {
+            if (event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
+                if (within(askCheck, event.x(), event.y())) {
+                    MenuControls.clicking(() -> dontAskAgain = !dontAskAgain).run();
+                } else if (within(askAbort, event.x(), event.y())) {
+                    MenuControls.clicking(() -> answerAsk(false)).run();
+                } else if (within(askJoin, event.x(), event.y())) {
+                    MenuControls.clicking(() -> answerAsk(true)).run();
+                }
+            }
+            return true;
+        }
         if (suggesting() && suggestionsArea != null) {
             int at = suggestionAt(event.x(), event.y());
             if (at >= 0) {
@@ -648,6 +930,13 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
     /** The arrows move through the suggestions; Tab takes one, the first if none is lit, as does Enter on a lit one. */
     @Override
     public boolean keyPressed(KeyEvent event) {
+        if (asking != null) {
+            // Escape aborts; nothing else answers, so a stray Enter cannot join.
+            if (event.isEscape()) {
+                answerAsk(false);
+            }
+            return true;
+        }
         if (suggesting()) {
             int count = suggestions.size();
             if (event.key() == InputConstants.KEY_DOWN) {
@@ -664,6 +953,11 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
             }
         }
         return super.keyPressed(event);
+    }
+
+    @Override
+    public boolean mouseScrolled(double mouseX, double mouseY, double deltaX, double deltaY) {
+        return asking != null || super.mouseScrolled(mouseX, mouseY, deltaX, deltaY);
     }
 
     /** The names being suggested, for the client gametest. */
@@ -708,7 +1002,7 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
         }
         GuiGraphicsExtractor gfx = body.graphics();
         SporeDraw.roundedPanel(gfx, boxLeft, boxTop, boxRight, boxBottom, SporeTheme.PANEL_RADIUS,
-                CARDS_BOX_FILL, SporeTheme.CARD_BORDER);
+                boxFill(), SporeTheme.CARD_BORDER);
         if (groups.isEmpty() && empty != null) {
             var font = body.font();
             gfx.text(font, empty, (boxLeft + boxRight - font.width(empty)) / 2, (boxTop + boxBottom) / 2 - 4,
@@ -739,7 +1033,7 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
         int my = body.mouseY();
         boolean inView = my >= body.viewTop() && my < body.viewBottom();
         boolean hovered = inView && mx >= left && mx < right && my >= top && my < bottom;
-        SporeDraw.roundedPanel(gfx, left, top, right, bottom, SporeTheme.PANEL_RADIUS, CARD_FILL,
+        SporeDraw.roundedPanel(gfx, left, top, right, bottom, SporeTheme.PANEL_RADIUS, cardFill(),
                 hovered ? SporeTheme.CONTROL_BORDER_ACTIVE : SporeTheme.CARD_BORDER);
         if (hovered) {
             gfx.fill(left + 1, top + 1, right - 1, bottom - 1, SporeTheme.ROW_HOVER);
@@ -910,7 +1204,7 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
         int windowBottom = barTop - 6;
         drawMessages(body, g, left, windowTop, right, windowBottom);
 
-        SporeDraw.roundedPanel(gfx, left, barTop, right, bottom, SporeTheme.PANEL_RADIUS, CARD_FILL,
+        SporeDraw.roundedPanel(gfx, left, barTop, right, bottom, SporeTheme.PANEL_RADIUS, cardFill(),
                 SporeTheme.CARD_BORDER);
         int sendW = 60;
         int sendX = right - 4 - sendW;
@@ -930,11 +1224,14 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
     private void drawMessages(Body body, Group g, int left, int top, int right, int bottom) {
         GuiGraphicsExtractor gfx = body.graphics();
         var font = body.font();
-        SporeDraw.roundedPanel(gfx, left, top, right, bottom, SporeTheme.PANEL_RADIUS, CARDS_BOX_FILL,
+        SporeDraw.roundedPanel(gfx, left, top, right, bottom, SporeTheme.PANEL_RADIUS, boxFill(),
                 SporeTheme.CARD_BORDER);
-        List<Groups.ChatLine> chat = Groups.chat(g.id);
+        List<Groups.ChatLine> chat = Groups.chat(g.id).stream()
+                .filter(line -> !(line.message() && config.isBlocked(line.from())))
+                .toList();
         boolean loading = Groups.chatLoading(g.id);
-        if (chat.isEmpty()) {
+        // All blocked with older lines still to come falls through, to ask for them.
+        if (chat.isEmpty() && !Groups.chatHasMore(g.id)) {
             Component empty = RelayLang.text(loading ? "relay.groups.chat.loading" : "relay.groups.chat.empty");
             gfx.text(font, empty, (left + right - font.width(empty)) / 2, (top + bottom) / 2 - 4,
                     SporeTheme.MUTED_COLOR, false);
@@ -1052,12 +1349,6 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
             chatScroll = 0;
         }
         setFocused(chatBox.widget());
-    }
-
-    private static void flip(Set<String> set, String id) {
-        if (!set.remove(id)) {
-            set.add(id);
-        }
     }
 
     private void saveAndSync() {
@@ -1360,14 +1651,14 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
                 // The trust list decides for anyone it has an entry for, so its switches stand in
                 // here, greyed: changing them is done there.
                 TrustEntry entry = config.trustEntry(id);
-                boolean muted = entry != null ? entry.mutePings : prefs.muted || prefs.mutedMembers.contains(m.id);
-                boolean sharing = entry != null ? !entry.hidden : g.sharing && !prefs.hiddenMembers.contains(m.id);
+                boolean muted = entry != null ? entry.mutePings : prefs.muted || config.memberMuted(g, m.id);
+                boolean sharing = entry != null ? !entry.hidden : g.sharing && !config.memberHidden(g, m.id);
                 body.columnSwitch(0, 2, muted, entry == null && !prefs.muted, on -> {
-                    flip(prefs.mutedMembers, m.id);
+                    config.toggleMemberMuted(g, m.id);
                     saveAndSync();
                 });
                 body.columnSwitch(1, 2, sharing, entry == null && g.sharing, on -> {
-                    flip(prefs.hiddenMembers, m.id);
+                    config.toggleMemberHidden(g, m.id);
                     saveAndSync();
                 });
             }
@@ -1408,27 +1699,9 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
     }
 
     private void invite(Group g, String name) {
-        String typed = name.trim();
-        if (g == null || typed.isEmpty()) {
-            return;
+        if (g != null) {
+            resolve(g.server, name, (id, found) -> Groups.invite(g, id, found));
         }
-        PlayerInfo listed = Minecraft.getInstance().getConnection() != null
-                ? Minecraft.getInstance().getConnection().getPlayerInfo(typed) : null;
-        if (listed != null) {
-            Groups.invite(g, listed.getProfile().id(), listed.getProfile().name());
-            return;
-        }
-        SeenPlayers.Seen seen = SeenPlayers.named(g.server, typed);
-        if (seen != null) {
-            Groups.invite(g, seen.id(), seen.name());
-            return;
-        }
-        NameLookup.resolve(typed).whenComplete((resolved, err) -> Minecraft.getInstance().execute(() -> {
-            if (resolved == null) {
-                return;
-            }
-            Groups.invite(g, resolved.id(), resolved.name());
-        }));
     }
 
     private static UUID safe(Group.Member m) {

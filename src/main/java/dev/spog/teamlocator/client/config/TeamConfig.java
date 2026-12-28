@@ -379,6 +379,98 @@ public class TeamConfig extends TrustConfig {
 
     public java.util.Map<String, GroupPrefs> groupPrefs = new java.util.HashMap<>();
 
+    /**
+     * How far muting a member, or not sharing with them, reaches beyond the group whose page the
+     * switch was flipped on: nowhere, the other groups on that group's server, or every group.
+     */
+    public enum PermissionSync { DISABLED, GROUPS, GLOBAL }
+
+    public PermissionSync permissionSync = PermissionSync.DISABLED;
+
+    /** Players whose messages are hidden from relay chat, by UUID, with the name they were added by. */
+    public java.util.Map<String, String> blocked = new java.util.LinkedHashMap<>();
+    /** Set by "Don't show this again" on the question asked before joining a group while sharing. */
+    public boolean shareWarningDismissed;
+
+    public boolean isBlocked(UUID player) {
+        return player != null && blocked.containsKey(player.toString());
+    }
+
+    public void block(UUID player, String name) {
+        blocked.put(player.toString(), name);
+    }
+
+    public void unblock(UUID player) {
+        blocked.remove(player.toString());
+    }
+
+    /**
+     * The groups whose switches for a member count in {@code group}: its own, and under
+     * {@link #permissionSync} those of the other groups in {@code all} it reaches.
+     */
+    private List<String> syncedWith(dev.spog.teamlocator.client.groups.Group group,
+                                    java.util.Collection<dev.spog.teamlocator.client.groups.Group> all) {
+        List<String> ids = new java.util.ArrayList<>();
+        ids.add(group.id);
+        if (permissionSync != PermissionSync.DISABLED) {
+            for (var other : all) {
+                if (!other.id.equals(group.id) && (permissionSync == PermissionSync.GLOBAL
+                        || java.util.Objects.equals(other.server, group.server))) {
+                    ids.add(other.id);
+                }
+            }
+        }
+        return ids;
+    }
+
+    /**
+     * Whether {@code member} is muted (or, with {@code hidden}, not shared with) in {@code group}:
+     * by its own switch, or that of any group synced with it. Any one is enough, so turning
+     * syncing on never unmutes anyone or starts sharing with someone.
+     */
+    boolean restricted(dev.spog.teamlocator.client.groups.Group group, String member, boolean hidden,
+                       java.util.Collection<dev.spog.teamlocator.client.groups.Group> all) {
+        for (String id : syncedWith(group, all)) {
+            GroupPrefs p = groupPrefs.get(id);
+            Set<String> set = p == null ? null : hidden ? p.hiddenMembers : p.mutedMembers;
+            if (set != null && set.contains(member)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Flips what {@link #restricted} answers, on every group synced with {@code group}. */
+    void toggle(dev.spog.teamlocator.client.groups.Group group, String member, boolean hidden,
+                java.util.Collection<dev.spog.teamlocator.client.groups.Group> all) {
+        boolean on = !restricted(group, member, hidden, all);
+        for (String id : syncedWith(group, all)) {
+            GroupPrefs p = prefs(id);
+            Set<String> set = hidden ? p.hiddenMembers : p.mutedMembers;
+            if (on) {
+                set.add(member);
+            } else {
+                set.remove(member);
+            }
+        }
+    }
+
+    public boolean memberMuted(dev.spog.teamlocator.client.groups.Group group, String member) {
+        return restricted(group, member, false, dev.spog.teamlocator.client.groups.Groups.all());
+    }
+
+    public boolean memberHidden(dev.spog.teamlocator.client.groups.Group group, String member) {
+        return restricted(group, member, true, dev.spog.teamlocator.client.groups.Groups.all());
+    }
+
+    public void toggleMemberMuted(dev.spog.teamlocator.client.groups.Group group, String member) {
+        toggle(group, member, false, dev.spog.teamlocator.client.groups.Groups.all());
+    }
+
+    public void toggleMemberHidden(dev.spog.teamlocator.client.groups.Group group, String member) {
+        toggle(group, member, true, dev.spog.teamlocator.client.groups.Groups.all());
+    }
+
     /** This player's settings for a group, made on first use. */
     public GroupPrefs prefs(String group) {
         GroupPrefs p = groupPrefs.computeIfAbsent(group, k -> new GroupPrefs());
@@ -445,7 +537,7 @@ public class TeamConfig extends TrustConfig {
 
     /** What {@link #resetSettings} leaves alone: the trust lists, and which one is in use. */
     private static final java.util.Set<String> KEPT_ON_RESET =
-            java.util.Set.of("relaySettings", "groupPrefs", "nicknames",
+            java.util.Set.of("relaySettings", "groupPrefs", "nicknames", "blocked",
                     "lastGroupSent", "lastGroupReceived", "knownServers",
                     "serverAddresses");
 
@@ -483,6 +575,8 @@ public class TeamConfig extends TrustConfig {
     /** Repair nulls that a partial/older JSON file may leave after deserialization. */
     private void sanitize() {
         sanitizeTrust();
+        if (permissionSync == null) permissionSync = PermissionSync.DISABLED;
+        if (blocked == null) blocked = new java.util.LinkedHashMap<>();
         if (relaySettings != null) relaySettings.clean();
         if (groupPrefs == null) groupPrefs = new java.util.HashMap<>();
         if (nicknames == null) nicknames = new java.util.HashMap<>();
@@ -718,8 +812,8 @@ public class TeamConfig extends TrustConfig {
                 if (id.equals(self) || trustEntry(id) != null) {
                     continue;
                 }
-                boolean muted = prefs.muted || prefs.mutedMembers.contains(m.id);
-                boolean sharing = g.sharing && !prefs.hiddenMembers.contains(m.id);
+                boolean muted = prefs.muted || memberMuted(g, m.id);
+                boolean sharing = g.sharing && !memberHidden(g, m.id);
                 Inherited before = out.get(id);
                 out.put(id, before == null ? new Inherited(g, m.name, muted, sharing)
                         : new Inherited(before.group(), before.name(), before.muted() && muted,

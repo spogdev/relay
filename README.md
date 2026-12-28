@@ -35,6 +35,13 @@ only the ones that mention you.
 All unbound by default: **Open Config**, **Open Menu**, **Toggle HUD**, **Toggle Player Markers**,
 **Ping** and **Show Paths (Hold)**.
 
+## Blocking and permissions
+
+Block a player on the Relay menu's Blocked tab to hide their relay chat messages and waypoints;
+accepting an invite to a group they are in asks first. **Per Player Permission Syncing** (Settings →
+Groups) decides whether muting a member, or not sharing with them, applies in one group, in every
+group on that server, or everywhere.
+
 ## Trust lists
 
 Trust lists still work and can be edited in Settings → Trust List, but groups replace them and they

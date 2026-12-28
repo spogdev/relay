@@ -16,10 +16,16 @@ public final class JoinChecks {
     private JoinChecks() {
     }
 
-    /** The names of the group's members this player has blocked; none if the relay didn't list them. */
+    /**
+     * The names of the group's members this player has blocked. A relay from before invites listed
+     * members still says who owns the group, so at least they are checked.
+     */
     public static List<String> blockedIn(TeamConfig config, Groups.Invite invite) {
         List<String> names = new ArrayList<>();
         if (invite.members() == null) {
+            if (config.isBlocked(invite.fromUuid())) {
+                names.add(invite.from());
+            }
             return names;
         }
         for (Group.Member m : invite.members()) {

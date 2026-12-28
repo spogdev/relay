@@ -1029,6 +1029,19 @@ class RelayRoutingTest {
     }
 
     @Test
+    void chatDoesNotCrossSingleplayerWorlds() throws Exception {
+        TestClient alice = connect("alice", "singleplayer");
+        TestClient bob = connect("bob", "singleplayer");
+        alice.sendTrust("bob");
+        bob.sendTrust("alice");
+        settle();
+
+        alice.sendChat("anyone there?");
+        settle();
+        assertFalse(bob.sawChatFrom(alice), "every singleplayer world is its own server");
+    }
+
+    @Test
     void chatStripsFormattingCodesAndControlCharacters() throws Exception {
         TestClient alice = connect("alice", "play.example.net");
         TestClient bob = connect("bob", "play.example.net");

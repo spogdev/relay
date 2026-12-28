@@ -22,6 +22,8 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.Executors;
 
 /**
@@ -68,6 +70,10 @@ public final class RelayServer extends WebSocketServer {
     /** Who may connect and which ping colours an admin forced; open until a dashboard is linked. */
     private volatile Dashboard dashboard = Dashboard.OPEN;
 
+    /** The trust list switch and banners v6+ clients get; the defaults until a file is named. */
+    private volatile ClientConfigFile clientConfig = new ClientConfigFile(null);
+    private ScheduledExecutorService clientConfigPoll;
+
     /** MC-server scope claimed at hello time; applied only once auth succeeds. */
     private final Map<Session, String> pendingScopes = new ConcurrentHashMap<>();
 
@@ -87,6 +93,7 @@ public final class RelayServer extends WebSocketServer {
         super(address);
         this.verifier = verifier;
         setReuseAddr(true);
+        router.limitTrust(this::cutOff);
     }
 
     /** Keep groups in {@code file}, loading any already there. Call before {@link #start}. */
@@ -98,6 +105,45 @@ public final class RelayServer extends WebSocketServer {
     /** Archive old group chat here from now on. Call before {@link #storeGroupsIn}. */
     void archiveChatTo(ChatLog.Archive archive) {
         this.chatArchive = archive;
+    }
+
+    /**
+     * Take the client settings from {@code file} from now on, re-reading it every few seconds and
+     * passing changes on to whoever is connected.
+     */
+    void useClientConfig(java.nio.file.Path file) {
+        clientConfig = new ClientConfigFile(file);
+        clientConfigPoll = Executors.newSingleThreadScheduledExecutor(r -> {
+            Thread t = new Thread(r, "relay-client-config");
+            t.setDaemon(true);
+            return t;
+        });
+        clientConfigPoll.scheduleWithFixedDelay(this::reloadClientConfig, 5, 5, TimeUnit.SECONDS);
+    }
+
+    /** Re-reads the client settings, telling connected v6+ clients if they changed. */
+    void reloadClientConfig() {
+        if (!clientConfig.reload()) {
+            return;
+        }
+        for (Session s : registry.allSessions()) {
+            if (s.protocolVersion() >= Messages.CLIENT_CONFIG_VERSION) {
+                registry.send(s, clientConfig.current());
+            }
+        }
+    }
+
+    /**
+     * With trust lists off, whether {@code to} must not hear from {@code from}: a current client is
+     * then reached only through a group, whatever an older client's trust list says.
+     */
+    private boolean cutOff(UUID from, UUID to) {
+        if (clientConfig.current().trustList) {
+            return false;
+        }
+        Session s = registry.byUuid(to);
+        return s != null && s.protocolVersion() >= Messages.CLIENT_CONFIG_VERSION
+                && !groups.together(from, to, s.scope());
     }
 
     /**
@@ -276,7 +322,8 @@ public final class RelayServer extends WebSocketServer {
                 String scope = pendingScopes.remove(session);
                 session.authenticate(verified, scope != null ? scope : "unknown");
                 registry.register(session);
-                registry.send(session, new Messages.AuthOk(verified.toString()));
+                registry.send(session, new Messages.AuthOk(verified.toString(),
+                        session.protocolVersion() >= Messages.CLIENT_CONFIG_VERSION ? clientConfig.current() : null));
                 // Populate the newcomer's HUD immediately with anyone already sharing with them.
                 router.sendInitialSnapshot(session);
                 // Their groups' other members see them come online. Their own copy of their
@@ -603,6 +650,9 @@ public final class RelayServer extends WebSocketServer {
     @Override
     public void stop(int timeout) throws InterruptedException {
         authPool.shutdownNow();
+        if (clientConfigPoll != null) {
+            clientConfigPoll.shutdownNow();
+        }
         router.shutdown();
         groups.flush();
         super.stop(timeout);

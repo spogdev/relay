@@ -2,7 +2,7 @@ package dev.spog.teamlocator.test;
 
 import dev.spog.teamlocator.client.TeamLocatorClient;
 import dev.spog.teamlocator.client.config.TeamConfig;
-import dev.spog.teamlocator.client.config.TrustEntry;
+import dev.spog.teamlocator.client.trust.TrustEntry;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestDedicatedServerConnection;

@@ -56,6 +56,7 @@ public final class RelayMain {
                     + "of a group waits here, up to a limit, until they are set.", RelayServer.CHAT_KEPT);
         }
         server.storeGroupsIn(dataDir.resolve("groups.bin"));
+        server.useClientConfig(dataDir.resolve("client-config.json"));
         if (dashboardSecret == null || dashboardSecret.isBlank()) {
             LOG.warn("No dashboard secret set: the relay is open to everyone and has no moderation. "
                     + "Set RELAY_DASHBOARD_SECRET to the relay project's secret from the dashboard.");

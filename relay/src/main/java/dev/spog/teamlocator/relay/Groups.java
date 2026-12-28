@@ -125,6 +125,17 @@ final class Groups {
         }
     }
 
+    /** Whether {@code a} and {@code b} are both in a group on the server {@code scope}. */
+    synchronized boolean together(UUID a, UUID b, String scope) {
+        for (Long id : memberOf.getOrDefault(a, Set.of())) {
+            Group g = byId.get(id);
+            if (g != null && g.server.equals(scope) && g.members.containsKey(b)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     // ---- requests from a client ----
 
     /** A new group on the sender's server, with them as its owner and only member. */

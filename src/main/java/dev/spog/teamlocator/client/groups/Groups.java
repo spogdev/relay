@@ -180,7 +180,9 @@ public final class Groups {
     }
 
     public static List<Invite> invites() {
-        return invites;
+        // A blocked player's invite is not shown, but not turned down either: unblocking brings it back.
+        TeamConfig config = TeamLocatorClient.CONFIG;
+        return invites.stream().filter(i -> !config.isBlocked(i.fromUuid())).toList();
     }
 
     /**
@@ -543,7 +545,7 @@ public final class Groups {
                     invites = list == null ? List.of() : List.copyOf(list);
                     declineUnwanted();
                     for (Invite i : invites) {
-                        if (!before.contains(i.group())) {
+                        if (!before.contains(i.group()) && !TeamLocatorClient.CONFIG.isBlocked(i.fromUuid())) {
                             RelayToasts.groupInvite(i.from(), i.name());
                         }
                     }

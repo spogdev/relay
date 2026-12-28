@@ -188,7 +188,7 @@ public class TeamLocatorClient implements ClientModInitializer {
         // without touching serverModes — the next join restores that server's own choice. Done
         // explicitly rather than via onScopeChanged() because getCurrentServer() may still be
         // populated at this point, which would re-pin the departed server's mode.
-        CONFIG.activeMode = TeamConfig.Mode.GLOBAL;
+        CONFIG.leaveTrustScope();
         CONFIG.save();
         // Back to the "menu" scope, not a full disconnect. Named outright: the departed server's
         // connection can still be readable here, and currentRelayScope() would then file us

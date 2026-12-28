@@ -17,6 +17,7 @@ import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
 import net.fabricmc.loader.api.FabricLoader;
 import dev.spog.teamlocator.client.RelayChatMessages;
+import dev.spog.teamlocator.client.RelaySettings;
 import dev.spog.teamlocator.client.RelaySounds;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
@@ -60,7 +61,7 @@ public final class RelayClient {
      * receivers it reports to older clients. The relay accepts older clients from v1 up (and treats
      * newer ones as its own version), so this need not move in lockstep with the relay.
      */
-    private static final int PROTOCOL_VERSION = 5;
+    private static final int PROTOCOL_VERSION = 6;
     /**
      * Ceiling for reconnect backoff. 15s so a relay that goes down (reboot, redeploy) is picked up
      * again within ~15s of returning, rather than leaving clients dark for up to half a minute.
@@ -782,7 +783,11 @@ public final class RelayClient {
         }
         switch (obj.get("type").getAsString()) {
             case "auth-challenge" -> onChallenge(obj.get("serverId").getAsString(), gen);
-            case "auth-ok" -> onAuthOk();
+            case "auth-ok" -> onAuthOk(obj);
+            case "client-config" -> {
+                RelaySettings.apply(RelaySettings.parse(obj));
+                TeamLocatorClient.syncToServer();
+            }
             case "auth-fail" -> onAuthFail(obj.has("reason") ? obj.get("reason").getAsString() : "?", gen);
             case "position-snapshot" -> onSnapshot(obj);
             // Help alerts from older clients ("ping-broadcast") are ignored: this client has none.
@@ -965,8 +970,12 @@ public final class RelayClient {
         scheduleReconnect(gen);
     }
 
-    private void onAuthOk() {
+    private void onAuthOk(JsonObject obj) {
         authenticated = true;
+        // Before trust is pushed below, which the settings may change. A relay too old to send any
+        // puts them back to the built-in ones.
+        RelaySettings.apply(obj.has("config") && obj.get("config").isJsonObject()
+                ? RelaySettings.parse(obj.getAsJsonObject("config")) : null);
         // Remember which account this socket is verified as, so a later server transfer can reuse it
         // (set-scope, no re-auth) only while the player is still that account. getUser() is who we
         // just called joinServer as, which is exactly what the relay verified.

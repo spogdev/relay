@@ -109,6 +109,7 @@ class GroupsTest {
             if (type.equals("auth-challenge")) {
                 send("{\"type\":\"auth-response\"}");
             } else if (type.equals("auth-ok")) {
+                got.add(o);
                 authed.countDown();
             } else {
                 got.add(o);
@@ -193,6 +194,74 @@ class GroupsTest {
         member.send("group-answer", "group", id, "accept", true);
         assertNotNull(owner.await("group-state", o -> hasMember(o.getAsJsonObject("group"), member.name)));
         return id;
+    }
+
+    /** Writes the client settings and moves the file on in time, so a re-read sees a change. */
+    private void clientSettings(Path file, String json, int step) throws Exception {
+        Files.writeString(file, json);
+        Files.setLastModifiedTime(file, java.nio.file.attribute.FileTime.fromMillis(1_000_000L * step));
+    }
+
+    /** Has {@code from} share with {@code to} over a trust list and report where it is. */
+    private static void shareAndMove(Client from, Client to, int x) {
+        from.send("{\"type\":\"trust-update\",\"sharingWith\":[\"" + uuidOf(to.name) + "\"]}");
+        from.send("position-update", "x", x, "y", 64, "z", 0, "dimension", "minecraft:overworld");
+    }
+
+    private static boolean sawPosition(Client viewer, Client of) throws InterruptedException {
+        return viewer.await("position-snapshot", o -> o.getAsJsonArray("entries").asList().stream()
+                .anyMatch(e -> e.getAsJsonObject().get("id").getAsString()
+                        .equals(uuidOf(of.name).toString()))) != null;
+    }
+
+    @Test
+    void onlyCurrentClientsAreToldAboutTheSettingsAndOfChanges() throws Exception {
+        start();
+        Path file = dir.resolve("client-config.json");
+        server.useClientConfig(file);
+        assertTrue(Files.exists(file), "written out to be edited");
+        Client current = connect("current");
+        Client older = connect("older", SERVER, Messages.CLIENT_CONFIG_VERSION - 1);
+        JsonObject config = current.await("auth-ok", o -> true).getAsJsonObject("config");
+        assertTrue(config.get("trustList").getAsBoolean());
+        assertEquals("trust", config.getAsJsonArray("banners").get(0).getAsJsonObject().get("tab").getAsString());
+        assertNull(older.await("auth-ok", o -> true).get("config"));
+
+        clientSettings(file, "{\"trustList\":false,\"banners\":[{\"tab\":\"hud\",\"before\":\"hud_scale\","
+                + "\"text\":\"Hello\"},{\"tab\":\"general\"}]}", 1);
+        server.reloadClientConfig();
+        JsonObject changed = current.await("client-config", o -> true);
+        assertNotNull(changed, "told of the change");
+        assertFalse(changed.get("trustList").getAsBoolean());
+        assertEquals(1, changed.getAsJsonArray("banners").size(), "a banner with no text is dropped");
+        assertFalse(older.saw("client-config"), "an older client is never told");
+
+        clientSettings(file, "{ not json", 2);
+        server.reloadClientConfig();
+        Client later = connect("later");
+        assertFalse(later.await("auth-ok", o -> true).getAsJsonObject("config").get("trustList").getAsBoolean(),
+                "an unreadable file keeps the last settings");
+    }
+
+    @Test
+    void withTrustListsOffACurrentClientHearsOnlyFromItsGroups() throws Exception {
+        start();
+        Path file = dir.resolve("client-config.json");
+        clientSettings(file, "{\"trustList\":false}", 1);
+        server.useClientConfig(file);
+        Client current = connect("current");
+        Client older = connect("older", SERVER, Messages.CLIENT_CONFIG_VERSION - 1);
+        Client member = connect("member", SERVER, Messages.CLIENT_CONFIG_VERSION - 1);
+        groupOf(current, member);
+
+        shareAndMove(older, current, 1);
+        shareAndMove(member, current, 2);
+        assertTrue(sawPosition(current, member), "a group member still reaches them");
+        assertFalse(current.got.stream().anyMatch(o -> o.toString().contains(uuidOf("older").toString())),
+                "an older client's trust list does not");
+
+        shareAndMove(current, older, 3);
+        assertTrue(sawPosition(older, current), "older clients are served as before");
     }
 
     @Test

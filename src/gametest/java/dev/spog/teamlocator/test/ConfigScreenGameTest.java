@@ -5,7 +5,10 @@ import dev.spog.spore.ui.widget.SporeButton;
 import dev.spog.teamlocator.client.RelayLang;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.InputType;
+import com.google.gson.JsonParser;
+import dev.spog.teamlocator.client.RelaySettings;
 import dev.spog.teamlocator.client.TeamLocatorClient;
+import dev.spog.teamlocator.client.trust.TrustEntry;
 import dev.spog.teamlocator.client.gui.RelayMenuScreen;
 import dev.spog.teamlocator.client.gui.TeamLocatorConfigScreen;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
@@ -19,6 +22,7 @@ import java.io.UncheckedIOException;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.Locale;
+import java.util.UUID;
 
 /**
  * Opens the settings screen and visits every tab in a real client.
@@ -67,7 +71,7 @@ public class ConfigScreenGameTest implements FabricClientGameTest {
         // The Trust List tab's notice: its "groups" opens the Groups menu, and Escape comes back.
         context.runOnClient(client -> screen.openTabForTest(TeamLocatorConfigScreen.Tab.TRUST));
         context.waitTicks(3);
-        int[] link = context.computeOnClient(client -> screen.trustLinkForTest());
+        int[] link = context.computeOnClient(client -> screen.bannerLinkForTest());
         check(link != null, "the Trust List tab shows the notice with its groups link");
         context.getInput().setCursorPos((link[0] + link[2]) / 2.0, (link[1] + link[3]) / 2.0);
         context.waitTicks(2);
@@ -166,10 +170,76 @@ public class ConfigScreenGameTest implements FabricClientGameTest {
         });
         context.waitTicks(5);
 
+        relayControlsTheScreen(context);
+
         // The harness requires the client to end on the title screen, so one
         // test cannot leave a screen open for the next to trip over.
         context.setScreen(TitleScreen::new);
         context.waitForScreen(TitleScreen.class);
+    }
+
+    /**
+     * The relay switches trust lists off and places banners, as it does over the socket: the tab
+     * goes, the saved list stops counting, and each banner shows above the row it names.
+     */
+    private static void relayControlsTheScreen(ClientGameTestContext context) {
+        UUID listed = UUID.fromString("069a79f4-44e9-4726-a5be-fca90e38aaf5");
+        TeamLocatorConfigScreen before = context.computeOnClient(client -> {
+            TeamLocatorClient.CONFIG.global.trusted.clear();
+            TrustEntry entry = new TrustEntry(listed, "Notch");
+            entry.mutePings = true;
+            TeamLocatorClient.CONFIG.global.trusted.add(entry);
+            return new TeamLocatorConfigScreen(null, TeamLocatorClient.CONFIG);
+        });
+        context.setScreen(() -> before);
+        context.waitForScreen(TeamLocatorConfigScreen.class);
+        context.runOnClient(client -> {
+            before.openTabForTest(TeamLocatorConfigScreen.Tab.TRUST);
+            check(TeamLocatorClient.CONFIG.alertTrustSet().contains(listed), "the list counts while on");
+            RelaySettings.apply(RelaySettings.parse(JsonParser.parseString("""
+                    {"type":"client-config","trustList":false,"banners":[
+                      {"tab":"general","text":"Top of General. This one is long enough to need a second line, \
+                    with a link to [your groups](groups), and a third if the window is narrow."},
+                      {"tab":"general","before":"share_location","text":"Above Share Location\nOn two lines."},
+                      {"tab":"chat","before":"bottom","text":"At the bottom of Chat."},
+                      {"tab":"groups","before":"section.groups_button","text":"Above the Groups button section."},
+                      {"tab":"hud","before":"hud_scale","text":"Above Size."},
+                      {"tab":"pings","before":"no_such_row","text":"An unknown row puts this at the bottom."},
+                      {"tab":"trust","text":"Never seen."}]}""").getAsJsonObject()));
+            check(!TeamLocatorClient.CONFIG.alertTrustSet().contains(listed), "and not once switched off");
+            check(!TeamLocatorClient.CONFIG.mutedPingSet().contains(listed), "nor does its mute");
+            check(TeamLocatorClient.CONFIG.nameFor(listed) == null, "nor the name it saved");
+            check(TeamLocatorClient.CONFIG.global.trusted.size() == 1, "the saved list is kept");
+        });
+        context.waitTicks(5);
+        TeamLocatorConfigScreen screen = context.computeOnClient(client -> {
+            check(client.gui.screen() instanceof TeamLocatorConfigScreen open && open != before,
+                    "an open settings screen is rebuilt without the tab");
+            return (TeamLocatorConfigScreen) client.gui.screen();
+        });
+        for (String tab : new String[] {"GENERAL", "CHAT", "GROUPS", "HUD", "PINGS"}) {
+            context.runOnClient(client -> screen.openTabForTest(TeamLocatorConfigScreen.Tab.valueOf(tab)));
+            context.waitTicks(5);
+            context.takeScreenshot("relay-banner-" + tab.toLowerCase(Locale.ROOT));
+        }
+
+        context.runOnClient(client -> screen.openTabForTest(TeamLocatorConfigScreen.Tab.GENERAL));
+        context.waitTicks(5);
+        int[] link = context.computeOnClient(client -> screen.bannerLinkForTest());
+        context.getInput().setCursorPos((link[0] + link[2]) / 2.0, (link[1] + link[3]) / 2.0);
+        context.waitTicks(2);
+        context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
+        context.waitTicks(3);
+        context.runOnClient(client -> check(client.gui.screen() instanceof RelayMenuScreen menu
+                && menu.tabForTest() == RelayMenuScreen.Tab.GROUPS, "a banner's link opens the Groups menu"));
+        context.getInput().setCursorPos(0, 0);
+
+        context.runOnClient(client -> {
+            RelaySettings.apply(null);
+            check(TeamLocatorClient.CONFIG.alertTrustSet().contains(listed), "back on, the list counts again");
+            TeamLocatorClient.CONFIG.global.trusted.clear();
+            TeamLocatorClient.CONFIG.save();
+        });
     }
 
     /** The pixels a button covers in a screenshot taken at GUI scale 1. */

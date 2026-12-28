@@ -1,5 +1,7 @@
 package dev.spog.teamlocator.client.config;
 
+import dev.spog.teamlocator.client.trust.TrustEntry;
+
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;

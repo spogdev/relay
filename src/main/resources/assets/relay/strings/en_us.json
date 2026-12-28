@@ -126,6 +126,7 @@
   "relay.config.trust_deprecated": "Trust lists have been replaced by the %s system and is subject to removal in future updates. We strongly recommend switching before this.",
   "relay.config.trust_deprecated.groups": "groups",
   "relay.config.reset.confirm": "Reset every setting to its default? Your groups and trust lists are kept.",
+  "relay.config.reset.confirm_no_trust": "Reset every setting to its default? Your groups are kept.",
   "relay.config.reset.confirm_button": "Reset",
   "relay.config.tab.toasts": "Toasts",
   "relay.config.tab.pings": "Pings",

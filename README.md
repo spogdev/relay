@@ -40,6 +40,9 @@ All unbound by default: **Open Config**, **Open Menu**, **Toggle HUD**, **Toggle
 Trust lists still work and can be edited in Settings → Trust List, but groups replace them and they
 may be removed in a future update. Switch to groups before then.
 
+The relay can switch them off, and put messages in the settings screen; see
+[relay/README.md](relay/README.md#client-settings-and-trust-lists).
+
 ## More
 
 - [Setting up a relay](docs/SETUP.md)

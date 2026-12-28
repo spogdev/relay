@@ -1,5 +1,6 @@
 package dev.spog.teamlocator.relay.protocol;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -32,6 +33,10 @@ public final class Messages {
      *   <li>v5 — groups ({@code group-*}). The relay keeps them and sends their changes only to
      *       v5+ sessions; the trust a group gives is applied by each member's client in the sets
      *       it already sends, so routing and older clients are untouched.</li>
+     *   <li>v6 — the relay configures the client's settings screen ({@code auth-ok}'s
+     *       {@code config}, then {@code client-config} on a change): whether trust lists exist, and
+     *       banners. With them off, a v6+ session hears only from players it shares a group with.
+     *       Older clients are sent neither and keep their trust lists.</li>
      * </ul>
      *
      * <p>Every field added since v1 is <em>optional</em> on the wire, and every message a client
@@ -42,7 +47,7 @@ public final class Messages {
      * <em>non</em>-additive change (renaming or removing a field, or changing its meaning) would
      * break this and would need a real negotiation, not just a version bump.
      */
-    public static final int PROTOCOL_VERSION = 5;
+    public static final int PROTOCOL_VERSION = 6;
 
     /** The lowest protocol version whose clients understand availability probes. */
     public static final int AVAILABILITY_MIN_VERSION = 3;
@@ -52,6 +57,9 @@ public final class Messages {
 
     /** The first protocol version whose clients know groups, and so are sent them. */
     public static final int GROUPS_VERSION = 5;
+
+    /** The first protocol version whose clients take their settings screen's banners and switches from here. */
+    public static final int CLIENT_CONFIG_VERSION = 6;
 
     /**
      * The oldest client protocol the relay still accepts. The relay serves anything in
@@ -272,9 +280,39 @@ public final class Messages {
     public static final class AuthOk {
         public String type = "auth-ok";
         public String uuid;
+        /** For v6+ clients; left out for older ones. */
+        public ClientConfig config;
 
-        public AuthOk(String uuid) {
+        public AuthOk(String uuid, ClientConfig config) {
             this.uuid = uuid;
+            this.config = config;
+        }
+    }
+
+    /** What current clients are told about their settings screen; also sent alone when it changes. */
+    public static final class ClientConfig {
+        public String type = "client-config";
+        /** False takes trust lists out of v6+ clients altogether. Older clients keep theirs. */
+        public boolean trustList = true;
+        public List<Banner> banners = new ArrayList<>();
+    }
+
+    /** A message shown in the client's settings screen. */
+    public static final class Banner {
+        /** general, chat, groups, hud, pings, toasts, integrations or trust. */
+        public String tab;
+        /** top, bottom, or the setting or section it goes above; see the relay's README. */
+        public String before;
+        /** The message; {@code [words](groups)} makes words a link to the Groups menu. */
+        public String text;
+
+        public Banner() {
+        }
+
+        public Banner(String tab, String before, String text) {
+            this.tab = tab;
+            this.before = before;
+            this.text = text;
         }
     }
 

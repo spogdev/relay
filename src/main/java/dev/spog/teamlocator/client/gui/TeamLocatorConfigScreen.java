@@ -10,13 +10,14 @@ import dev.spog.spore.ui.widget.SporeSlider;
 import dev.spog.spore.ui.widget.SporeTextBox;
 import dev.spog.teamlocator.client.PingPalette;
 import dev.spog.teamlocator.client.RelayLang;
+import dev.spog.teamlocator.client.RelaySettings;
 import dev.spog.teamlocator.client.RelayToasts;
 import dev.spog.teamlocator.client.Skins;
 import dev.spog.teamlocator.client.TeamLocatorClient;
 import dev.spog.teamlocator.client.compat.xaero.XaeroCompat;
 import dev.spog.teamlocator.client.config.TeamConfig;
 import dev.spog.teamlocator.client.groups.Groups;
-import dev.spog.teamlocator.client.config.TrustEntry;
+import dev.spog.teamlocator.client.trust.TrustListPanel;
 import dev.spog.teamlocator.client.net.NameLookup;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
@@ -93,12 +94,15 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
     private final SporeDropdown<TeamConfig.ButtonCorner> buttonCorner;
 
     private final TrustListPanel trust;
+    /** The banners of the tab being drawn. */
+    private ConfigBanners banners;
+    private int[] bannerLink;
     private final SporeTextBox chatPrefixInput;
     private final SporeTextBox primaryColorInput;
     private final SporeTextBox secondaryColorInput;
 
     public TeamLocatorConfigScreen(Screen parent, TeamConfig config) {
-        super(parent, Text.literal("Relay"), Tab.values(), Tab.GENERAL);
+        super(parent, Text.literal("Relay"), tabs(config), Tab.GENERAL);
         this.parent = parent;
         this.config = config;
 
@@ -168,6 +172,22 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
                 });
     }
 
+    /** Every tab, bar Trust List while the relay has trust lists off. */
+    private static Tab[] tabs(TeamConfig config) {
+        return java.util.Arrays.stream(Tab.values())
+                .filter(tab -> tab != Tab.TRUST || config.trustListEnabled())
+                .toArray(Tab[]::new);
+    }
+
+    /** Puts a fresh copy of this screen up, on the same tab if it still has it. */
+    public void reopen() {
+        TeamLocatorConfigScreen fresh = new TeamLocatorConfigScreen(parent, config);
+        if (activeTab() != Tab.TRUST || config.trustListEnabled()) {
+            fresh.setActiveTab(activeTab());
+        }
+        MinecraftClient.getInstance().setScreen(fresh);
+    }
+
     private SporeTextBox colorBox(net.minecraft.client.font.TextRenderer font, String initial,
             String key, java.util.function.Consumer<String> onChange) {
         SporeTextBox box = new SporeTextBox(font, 70, RelayLang.text(key), onChange);
@@ -214,16 +234,17 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
      */
     @Override
     protected void onFooterButton() {
-        confirm(RelayLang.text("relay.config.reset.confirm"),
+        confirm(RelayLang.text(config.trustListEnabled()
+                        ? "relay.config.reset.confirm" : "relay.config.reset.confirm_no_trust"),
                 RelayLang.text("relay.config.reset.confirm_button"), this::resetToDefault);
     }
 
-    /** Presses Reset to Default, for the tests, which screenshot the question it asks. */
-    public int[] trustLinkForTest() {
-        return trust.linkBounds;
+    /** Where a banner's link to the Groups menu was last drawn; for the client gametest. */
+    public int[] bannerLinkForTest() {
+        return bannerLink;
     }
 
-    /** For the client gametest. */
+    /** Presses Reset to Default, for the tests, which screenshot the question it asks. */
     public void askToResetForTest() {
         onFooterButton();
     }
@@ -233,13 +254,15 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
         config.resetSettings();
         config.save();
         TeamLocatorClient.syncToServer();
-        TeamLocatorConfigScreen fresh = new TeamLocatorConfigScreen(parent, config);
-        fresh.setActiveTab(activeTab());
-        MinecraftClient.getInstance().setScreen(fresh);
+        reopen();
     }
 
     @Override
     protected void drawTab(Body body, Tab tab) {
+        RelaySettings relay = config.relaySettings;
+        banners = new ConfigBanners(body, tab.name(), relay != null ? relay.banners
+                : List.of(TrustListPanel.builtInBanner()), bounds -> bannerLink = bounds);
+        banners.at("top");
         switch (tab) {
             case GENERAL -> drawGeneral(body);
             case CHAT -> drawChat(body);
@@ -248,34 +271,41 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
             case PINGS -> drawPings(body);
             case TOASTS -> drawToasts(body);
             case INTEGRATIONS -> drawIntegrations(body);
-            case TRUST -> trust.draw(body);
+            case TRUST -> trust.draw(body, banners::at);
         }
+        banners.rest();
+    }
+
+    /** A row's label, after whatever banners go above the row. */
+    private Text row(String name) {
+        banners.at(name);
+        return RelayLang.text("relay.config." + name);
     }
 
     // ------------------------------------------------------------- Pings
 
     private void drawPings(Body body) {
-        body.section(RelayLang.text("relay.config.section.general"));
-        body.toggle(RelayLang.text("relay.config.show_pings"), config.showPings, null, on -> {
+        body.section(row("section.general"));
+        body.toggle(row("show_pings"), config.showPings, null, on -> {
             config.showPings = on;
             config.save();
         });
-        body.toggle(RelayLang.text("relay.config.pings_through_walls"), config.pingsThroughWalls,
+        body.toggle(row("pings_through_walls"), config.pingsThroughWalls,
                 RelayLang.text("relay.config.pings_through_walls.desc"), on -> {
                     config.pingsThroughWalls = on;
                     config.save();
                 });
-        body.toggle(RelayLang.text("relay.config.ping_sound"), config.mapPingSound,
+        body.toggle(row("ping_sound"), config.mapPingSound,
                 RelayLang.text("relay.config.ping_sound.desc"), on -> {
                     config.mapPingSound = on;
                     config.save();
                 });
-        body.slider(RelayLang.text("relay.config.ping_duration"), config.pingDisplaySeconds,
+        body.slider(row("ping_duration"), config.pingDisplaySeconds,
                 SporeSlider.LIFETIME_STEPS, null, value -> {
                     config.pingDisplaySeconds = value;
                     config.save();
                 });
-        body.slider(RelayLang.text("relay.config.ping_cooldown"), config.mapPingCooldownSeconds,
+        body.slider(row("ping_cooldown"), config.mapPingCooldownSeconds,
                 SporeSlider.DURATION_STEPS_WITH_NONE,
                 RelayLang.text("relay.config.ping_cooldown.desc"), value -> {
                     config.mapPingCooldownSeconds = value;
@@ -296,7 +326,7 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
                         .withColor(PingPalette.argb(palette.get(i))));
             }
             pingColor.setEntries(colors);
-            body.dropdown(RelayLang.text("relay.config.ping_color"), pingColor, selected,
+            body.dropdown(row("ping_color"), pingColor, selected,
                     RelayLang.text("relay.config.ping_color.desc"));
 
             // Back up over the row the dropdown just advanced past, so the swatch lands beside
@@ -311,45 +341,45 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
                     PingPalette.argb(palette.get(selected)));
         }
 
-        body.section(RelayLang.text("relay.config.section.ping_wheel"));
-        body.toggle(RelayLang.text("relay.config.ping_wheel_enabled"), config.pingWheelEnabled,
+        body.section(row("section.ping_wheel"));
+        body.toggle(row("ping_wheel_enabled"), config.pingWheelEnabled,
                 RelayLang.text("relay.config.ping_wheel_enabled.desc"), on -> {
                     config.pingWheelEnabled = on;
                     config.save();
                 });
         boolean wheel = config.pingWheelEnabled;
-        body.toggle(RelayLang.text("relay.config.ping_wheel_sneak_close"), config.pingWheelSneakClose,
+        body.toggle(row("ping_wheel_sneak_close"), config.pingWheelSneakClose,
                 wheel, RelayLang.text("relay.config.ping_wheel_sneak_close.desc"), on -> {
                     config.pingWheelSneakClose = on;
                     config.save();
                 });
-        body.toggle(RelayLang.text("relay.config.ping_wheel_snapback"),
+        body.toggle(row("ping_wheel_snapback"),
                 config.pingWheelCentreSnapback, wheel,
                 RelayLang.text("relay.config.ping_wheel_snapback.desc"), on -> {
                     config.pingWheelCentreSnapback = on;
                     config.save();
                 });
-        body.slider(RelayLang.text("relay.config.ping_wheel_snap"), config.pingWheelSnapDistance,
+        body.slider(row("ping_wheel_snap"), config.pingWheelSnapDistance,
                 TeamConfig.PING_WHEEL_SNAP_MIN, TeamConfig.PING_WHEEL_SNAP_MAX, "px",
                 RelayLang.text("relay.config.ping_wheel_snap.desc"), wheel, value -> {
                     config.pingWheelSnapDistance = value;
                     config.save();
                 });
 
-        body.section(RelayLang.text("relay.config.section.escape_tunnel"));
-        body.toggle(RelayLang.text("relay.config.tunnel_snapping"), config.escapeTunnelSnapping,
+        body.section(row("section.escape_tunnel"));
+        body.toggle(row("tunnel_snapping"), config.escapeTunnelSnapping,
                 RelayLang.text("relay.config.tunnel_snapping.desc"), on -> {
                     config.escapeTunnelSnapping = on;
                     config.save();
                 });
-        body.slider(RelayLang.text("relay.config.tunnel_snap_range"), config.escapeTunnelSnapRange,
+        body.slider(row("tunnel_snap_range"), config.escapeTunnelSnapRange,
                 TeamConfig.ESCAPE_TUNNEL_SNAP_MIN, TeamConfig.ESCAPE_TUNNEL_SNAP_MAX, " blocks",
                 RelayLang.text("relay.config.tunnel_snap_range.desc"), config.escapeTunnelSnapping,
                 value -> {
                     config.escapeTunnelSnapRange = value;
                     config.save();
                 });
-        body.slider(RelayLang.text("relay.config.tunnel_clear_blocks"), config.escapeTunnelClearBlocks,
+        body.slider(row("tunnel_clear_blocks"), config.escapeTunnelClearBlocks,
                 5, 100, " blocks", RelayLang.text("relay.config.tunnel_clear_blocks.desc"), true,
                 value -> {
                     // In fives: the slider picks any whole number along it.
@@ -361,8 +391,8 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
     // ------------------------------------------------------------- Toasts
 
     private void drawToasts(Body body) {
-        body.section(RelayLang.text("relay.config.section.general"));
-        body.toggle(RelayLang.text("relay.config.custom_toasts"), config.customToasts,
+        body.section(row("section.general"));
+        body.toggle(row("custom_toasts"), config.customToasts,
                 RelayLang.text("relay.config.custom_toasts.desc"), on -> {
                     config.customToasts = on;
                     config.save();
@@ -370,8 +400,9 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
                     RelayToasts.preview();
                 });
 
-        body.section(RelayLang.text("relay.config.section.shown_toasts"));
+        body.section(row("section.shown_toasts"));
         for (RelayToasts.Kind kind : RelayToasts.Kind.values()) {
+            banners.at(kind.labelKey.substring(kind.labelKey.indexOf("config.") + 7));
             body.toggle(RelayLang.text(kind.labelKey), RelayToasts.enabled(kind), null, on -> {
                 RelayToasts.setEnabled(kind, on);
                 config.save();
@@ -383,16 +414,16 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
 
     /** Relay chat, and where group messages go. */
     private void drawChat(Body body) {
-        body.section(RelayLang.text("relay.config.section.chat"));
-        body.toggle(RelayLang.text("relay.config.chat_enabled"), config.chatEnabled,
+        body.section(row("section.chat"));
+        body.toggle(row("chat_enabled"), config.chatEnabled,
                 RelayLang.text("relay.config.chat_enabled.desc"), on -> {
                     config.chatEnabled = on;
                     config.save();
                 });
-        body.textBox(RelayLang.text("relay.config.chat_prefix"), chatPrefixInput, 60,
+        body.textBox(row("chat_prefix"), chatPrefixInput, 60,
                 RelayLang.text("relay.config.chat_prefix.desc"));
 
-        body.section(RelayLang.text("relay.config.section.groups"));
+        body.section(row("section.groups"));
         defaultGroupChat.setEntries(List.of(
                 new SporeDropdown.Entry<>(TeamConfig.DefaultGroupChat.LAST_SENT,
                         RelayLang.text("relay.config.default_group_chat.last_sent").getString(), null,
@@ -400,13 +431,13 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
                 new SporeDropdown.Entry<>(TeamConfig.DefaultGroupChat.LAST_RECEIVED,
                         RelayLang.text("relay.config.default_group_chat.last_received").getString(), null,
                         RelayLang.text("relay.config.default_group_chat.last_received.desc").getString())));
-        body.dropdown(RelayLang.text("relay.config.default_group_chat"), defaultGroupChat,
+        body.dropdown(row("default_group_chat"), defaultGroupChat,
                 config.defaultGroupChat, RelayLang.text("relay.config.default_group_chat.desc"));
     }
 
     /** Group chat in MinecraftClient chat, and who may invite this player. */
     private void drawGroups(Body body) {
-        body.section(RelayLang.text("relay.config.section.chat"));
+        body.section(row("section.chat"));
         chatForwarding.setEntries(List.of(
                 new SporeDropdown.Entry<>(TeamConfig.ChatForwarding.ENABLED,
                         RelayLang.text("relay.config.group_chat_forwarding.enabled").getString()),
@@ -415,10 +446,10 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
                 new SporeDropdown.Entry<>(TeamConfig.ChatForwarding.MENTIONS_ONLY,
                         RelayLang.text("relay.config.group_chat_forwarding.mentions").getString(), null,
                         RelayLang.text("relay.config.group_chat_forwarding.mentions.desc").getString())));
-        body.dropdown(RelayLang.text("relay.config.group_chat_forwarding"), chatForwarding, config.chatForwarding,
+        body.dropdown(row("group_chat_forwarding"), chatForwarding, config.chatForwarding,
                 RelayLang.text("relay.config.group_chat_forwarding.desc"));
 
-        body.section(RelayLang.text("relay.config.section.invites"));
+        body.section(row("section.invites"));
         invitesFrom.setEntries(List.of(
                 new SporeDropdown.Entry<>(TeamConfig.InvitesFrom.EVERYONE,
                         RelayLang.text("relay.config.invites_from.everyone").getString()),
@@ -427,11 +458,11 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
                         RelayLang.text("relay.config.invites_from.mutual.desc").getString()),
                 new SporeDropdown.Entry<>(TeamConfig.InvitesFrom.NO_ONE,
                         RelayLang.text("relay.config.invites_from.no_one").getString())));
-        body.dropdown(RelayLang.text("relay.config.invites_from"), invitesFrom, config.invitesFrom,
+        body.dropdown(row("invites_from"), invitesFrom, config.invitesFrom,
                 RelayLang.text("relay.config.invites_from.desc"));
 
-        body.section(RelayLang.text("relay.config.section.groups_button"));
-        body.toggle(RelayLang.text("relay.config.groups_button"), config.groupsButton,
+        body.section(row("section.groups_button"));
+        body.toggle(row("groups_button"), config.groupsButton,
                 RelayLang.text("relay.config.groups_button.desc"), on -> {
                     config.groupsButton = on;
                     config.save();
@@ -439,25 +470,25 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
         buttonCorner.setEnumEntries(TeamConfig.ButtonCorner.values(), value -> RelayLang.text(
                 "relay.config.groups_button_position." + value.name().toLowerCase(java.util.Locale.ROOT)).getString());
         buttonCorner.setEnabled(config.groupsButton);
-        body.dropdown(RelayLang.text("relay.config.groups_button_position"), buttonCorner,
+        body.dropdown(row("groups_button_position"), buttonCorner,
                 config.groupsButtonPosition, RelayLang.text("relay.config.groups_button_position.desc"));
     }
 
     private void drawGeneral(Body body) {
-        body.section(RelayLang.text("relay.config.section.sharing"));
-        body.toggle(RelayLang.text("relay.config.share_location"), config.globalShareEnabled,
+        body.section(row("section.sharing"));
+        body.toggle(row("share_location"), config.globalShareEnabled,
                 RelayLang.text("relay.config.share_location.desc"), on -> {
                     config.globalShareEnabled = on;
                     config.save();
                     TeamLocatorClient.syncToServer();
                 });
-        body.toggle(RelayLang.text("relay.config.share_armor"), config.shareArmor,
+        body.toggle(row("share_armor"), config.shareArmor,
                 RelayLang.text("relay.config.share_armor.desc"), on -> {
                     config.shareArmor = on;
                     config.save();
                     TeamLocatorClient.syncToServer();
                 });
-        body.toggle(RelayLang.text("relay.config.share_health"), config.shareHealth,
+        body.toggle(row("share_health"), config.shareHealth,
                 RelayLang.text("relay.config.share_health.desc"), on -> {
                     config.shareHealth = on;
                     config.save();
@@ -466,14 +497,14 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
 
         drawMarkerSection(body);
 
-        body.section(RelayLang.text("relay.config.section.path_finding"));
+        body.section(row("section.path_finding"));
         pathFinding.setEnumEntries(TeamConfig.PathFindingMode.values(),
                 value -> RelayLang.text(switch (value) {
                     case ALWAYS -> "relay.config.path_finding.always";
                     case KEYBIND -> "relay.config.path_finding.keybind";
                     default -> "relay.config.path_finding.underground";
                 }).getString());
-        body.dropdown(RelayLang.text("relay.config.path_finding"), pathFinding,
+        body.dropdown(row("path_finding"), pathFinding,
                 config.pathFindingMode, null);
         pathPearls.setEnumEntries(TeamConfig.PathPearls.values(),
                 value -> RelayLang.text(switch (value) {
@@ -481,7 +512,7 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
                     case OFF -> "relay.config.path_pearls.off";
                     default -> "relay.config.path_pearls.auto";
                 }).getString());
-        body.dropdown(RelayLang.text("relay.config.path_pearls"), pathPearls, config.pathPearls,
+        body.dropdown(row("path_pearls"), pathPearls, config.pathPearls,
                 null);
 
     }
@@ -493,8 +524,8 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
      * anything to mark.
      */
     private void drawMarkerSection(Body body) {
-        body.section(RelayLang.text("relay.config.section.player_marker"));
-        body.toggle(RelayLang.text("relay.config.player_markers_enabled"),
+        body.section(row("section.player_marker"));
+        body.toggle(row("player_markers_enabled"),
                 config.playerMarkersEnabled,
                 RelayLang.text("relay.config.player_markers_enabled.desc"), on -> {
                     config.playerMarkersEnabled = on;
@@ -508,14 +539,14 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
         boolean usable = !xaeroDraws && config.playerMarkersEnabled;
         Text note = xaeroDraws ? RelayLang.text("relay.config.player_marker_size.xaero") : null;
 
-        body.slider(RelayLang.text("relay.config.player_marker_size"), config.playerMarkerSize,
+        body.slider(row("player_marker_size"), config.playerMarkerSize,
                 TeamConfig.MARKER_SIZE_MIN, TeamConfig.MARKER_SIZE_MAX, "px",
                 note != null ? note : RelayLang.text("relay.config.player_marker_size.desc"),
                 usable, value -> {
                     config.playerMarkerSize = value;
                     config.save();
                 });
-        body.slider(RelayLang.text("relay.config.player_marker_opacity"),
+        body.slider(row("player_marker_opacity"),
                 config.playerMarkerIdleOpacity, TeamConfig.MARKER_OPACITY_MIN,
                 TeamConfig.MARKER_OPACITY_MAX, "%",
                 note != null ? note : RelayLang.text("relay.config.player_marker_opacity.desc"),
@@ -523,7 +554,7 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
                     config.playerMarkerIdleOpacity = value;
                     config.save();
                 });
-        body.slider(RelayLang.text("relay.config.player_marker_hide"),
+        body.slider(row("player_marker_hide"),
                 config.playerMarkerHideDistance, TeamConfig.MARKER_HIDE_MIN,
                 TeamConfig.MARKER_HIDE_MAX, "m",
                 note != null ? note : RelayLang.text("relay.config.player_marker_hide.desc"),
@@ -531,7 +562,7 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
                     config.playerMarkerHideDistance = value;
                     config.save();
                 });
-        body.toggle(RelayLang.text("relay.config.player_marker_show_distance"),
+        body.toggle(row("player_marker_show_distance"),
                 config.playerMarkerShowDistance,
                 RelayLang.text("relay.config.player_marker_show_distance.desc"), on -> {
                     config.playerMarkerShowDistance = on;
@@ -542,8 +573,8 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
     // ----------------------------------------------------------------- HUD
 
     private void drawHud(Body body) {
-        body.section(RelayLang.text("relay.config.section.hud"));
-        body.toggle(RelayLang.text("relay.config.hud_enabled"), config.hudEnabled,
+        body.section(row("section.hud"));
+        body.toggle(row("hud_enabled"), config.hudEnabled,
                 RelayLang.text("relay.config.hud_enabled.desc"), on -> {
                     config.hudEnabled = on;
                     config.save();
@@ -554,24 +585,24 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
 
         hudAlign.setEnumEntries(TeamConfig.HudAlign.values(),
                 value -> hudAlignLabel(value).getString());
-        body.dropdown(RelayLang.text("relay.config.hud_align"), hudAlign, config.hudAlign, null);
+        body.dropdown(row("hud_align"), hudAlign, config.hudAlign, null);
 
-        body.toggle(RelayLang.text("relay.config.hud_grow_up"), config.hudGrowUp,
+        body.toggle(row("hud_grow_up"), config.hudGrowUp,
                 RelayLang.text("relay.config.hud_grow_up.desc"), on -> {
                     config.hudGrowUp = on;
                     config.save();
                 });
-        body.toggle(RelayLang.text("relay.config.hud_show_coords"), config.hudShowCoords, null,
+        body.toggle(row("hud_show_coords"), config.hudShowCoords, null,
                 on -> {
                     config.hudShowCoords = on;
                     config.save();
                 });
-        body.toggle(RelayLang.text("relay.config.hud_shorten_coords"), config.hudShortenCoords,
+        body.toggle(row("hud_shorten_coords"), config.hudShortenCoords,
                 RelayLang.text("relay.config.hud_shorten_coords.desc"), on -> {
                     config.hudShortenCoords = on;
                     config.save();
                 });
-        body.toggle(RelayLang.text("relay.config.hud_show_health"), config.hudShowHealth,
+        body.toggle(row("hud_show_health"), config.hudShowHealth,
                 RelayLang.text("relay.config.hud_show_health.desc"), on -> {
                     config.hudShowHealth = on;
                     config.save();
@@ -579,7 +610,7 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
 
         armorDisplay.setEnumEntries(TeamConfig.ArmorDisplay.values(),
                 value -> armorDisplayLabel(value).getString());
-        body.dropdown(RelayLang.text("relay.config.hud_show_armor"), armorDisplay,
+        body.dropdown(row("hud_show_armor"), armorDisplay,
                 config.hudArmorDisplay, null);
 
         // Durability only means anything while armor is being shown at all.
@@ -588,10 +619,10 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
         // No reason text: the row's own description already says what this
         // depends on, and the original had none either.
         durabilityDisplay.setEnabled(config.hudArmorDisplay != TeamConfig.ArmorDisplay.OFF);
-        body.dropdown(RelayLang.text("relay.config.hud_durability"), durabilityDisplay,
+        body.dropdown(row("hud_durability"), durabilityDisplay,
                 config.hudDurabilityDisplay, RelayLang.text("relay.config.hud_durability.desc"));
 
-        body.section(RelayLang.text("relay.config.section.hud_colors"));
+        body.section(row("section.hud_colors"));
         drawColorRow(body, "relay.config.hud_primary_color", primaryColorInput,
                 config.hudPrimaryArgb());
         drawColorRow(body, "relay.config.hud_secondary_color", secondaryColorInput,
@@ -606,6 +637,7 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
      * so they end where every other control does.
      */
     private void drawPositionRow(Body body) {
+        banners.at("hud_position");
         body.hoverControlRow();
         body.graphics().drawText(body.font(), RelayLang.text("relay.config.hud_position"),
                 body.x(), body.controlLabelY(), SporeTheme.LABEL_COLOR, false);
@@ -637,6 +669,7 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
 
     /** HUD scale, which runs 0.5..2.0 rather than over a list of steps. */
     private void drawScaleRow(Body body) {
+        banners.at("hud_scale");
         body.hoverControlRow();
         body.graphics().drawText(body.font(), RelayLang.text("relay.config.hud_scale"),
                 body.x(), body.controlLabelY(), SporeTheme.LABEL_COLOR, false);
@@ -660,6 +693,7 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
 
     /** A hex colour field with a live swatch beside it. */
     private void drawColorRow(Body body, String labelKey, SporeTextBox box, int argb) {
+        banners.at(labelKey.substring("relay.config.".length()));
         body.textBox(RelayLang.text(labelKey), box, 70, RelayLang.text(labelKey + ".desc"));
 
         // Back up over the row the text box just advanced past, so the swatch
@@ -683,21 +717,21 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
         boolean minimap = XaeroCompat.isMinimapInstalled();
         boolean worldMap = XaeroCompat.isWorldMapInstalled();
 
-        body.section(RelayLang.text("relay.config.section.xaero"));
+        body.section(row("section.xaero"));
 
         // Each control is disabled when the mod that acts on it is absent, so
         // a setting that could not possibly do anything reads as unavailable
         // rather than broken. The two have different requirements: the
         // map-icon flag is honoured by both Xaero trackers, while the
         // in-world icon is enforced by a mixin into the minimap's renderer.
-        body.toggle(RelayLang.text("relay.config.xaero_map_icons"), config.xaeroMapIcons,
+        body.toggle(row("xaero_map_icons"), config.xaeroMapIcons,
                 minimap || worldMap,
                 minimap || worldMap ? null : RelayLang.text("relay.config.integration.missing"),
                 on -> {
                     config.xaeroMapIcons = on;
                     config.save();
                 });
-        body.toggle(RelayLang.text("relay.config.xaero_markers"), config.useXaeroInWorldIcons,
+        body.toggle(row("xaero_markers"), config.useXaeroInWorldIcons,
                 minimap,
                 minimap ? RelayLang.text("relay.config.xaero_markers.desc")
                         : RelayLang.text("relay.config.integration.missing"),

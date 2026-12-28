@@ -19,7 +19,7 @@ import java.util.UUID;
 
 /** Buttons and player faces the Relay menu draws in its rows, so they scroll with them. */
 @Environment(EnvType.CLIENT)
-final class MenuControls {
+public final class MenuControls {
     /** Plain red, for text with no button behind it: the theme's danger text reads as pink alone. */
     private static final int RED = 0xFFFF5555;
 
@@ -27,12 +27,12 @@ final class MenuControls {
     }
 
     /** What a button does, by its colour: nothing much, lose something, or make something. */
-    enum Tone {
+    public enum Tone {
         PLAIN, DANGER, GO
     }
 
     /** A button drawn in a row, so it scrolls with it, coloured by what it does. */
-    static void drawButton(SporeConfigScreen<?>.Body body, int x, int top, int width, Text label,
+    public static void drawButton(SporeConfigScreen<?>.Body body, int x, int top, int width, Text label,
                            Tone tone, Runnable onPress) {
         boolean hovered = SporeDraw.inside(body.mouseX(), body.mouseY(), x, top, width, SporeTheme.CONTROL_H);
         // Tinted in their colour at rest, strongly filled and lit at the edge under the pointer.
@@ -70,7 +70,7 @@ final class MenuControls {
     }
 
     /** {@code action} with the click a vanilla button makes, which a drawn button has to play itself. */
-    static Runnable clicking(Runnable action) {
+    public static Runnable clicking(Runnable action) {
         return () -> {
             MinecraftClient.getInstance().getSoundManager().play(
                     net.minecraft.client.sound.PositionedSoundInstance.ui(
@@ -83,7 +83,7 @@ final class MenuControls {
      * A face and name with its text at {@code y}; returns where the name ends. A name is preferred
      * from the tab list, which is current, over the stored one, which was right when it was saved.
      */
-    static int drawFaceAndName(net.minecraft.client.gui.DrawContext graphics,
+    public static int drawFaceAndName(net.minecraft.client.gui.DrawContext graphics,
                                net.minecraft.client.font.TextRenderer font, UUID id, String stored, int x, int y,
                                int color, boolean owner) {
         String name = stored != null ? stored : (id != null ? id.toString().substring(0, 8) : "?");

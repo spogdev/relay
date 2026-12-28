@@ -86,6 +86,35 @@ WantedBy=multi-user.target
 sudo systemctl enable --now teamlocator-relay
 ```
 
+## Client settings and trust lists
+
+The relay configures part of the mod's settings screen from `client-config.json` in its data
+directory. It is written with the defaults on first start and re-read within a few seconds of being
+saved, so changes need no restart. A file that will not parse is ignored, with a warning in the log.
+
+```json
+{
+  "trustList": true,
+  "banners": [
+    { "tab": "trust", "before": "top", "text": "Trust lists are going away. Use [groups](groups)." }
+  ]
+}
+```
+
+`trustList: false` takes trust lists out of current clients (protocol v6+): no Trust List tab, their
+saved lists ignored (not deleted), and they only hear from players they share a group with. Older
+clients keep their trust lists and the relay keeps serving `trust-update` for them. Set it back to
+`true` and everyone's lists return.
+
+`banners` show in the settings screen of current clients:
+
+- `tab`: `general`, `chat`, `groups`, `hud`, `pings`, `toasts`, `integrations` or `trust` (the last
+  is gone while `trustList` is false).
+- `before`: `top` (default), `bottom`, a section as `section.<name>` or a setting by name, taken from
+  the mod's language keys after `relay.config.`: for example `section.sharing`, `share_location`,
+  `hud_scale`. An unknown name puts the banner at the bottom.
+- `text`: any message. `\n` breaks the line; `[words](groups)` links to the Groups menu.
+
 ## TLS (use `wss://` for real use)
 
 Don't terminate TLS in Java — put Caddy in front and let it handle certs automatically:

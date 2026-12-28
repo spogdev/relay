@@ -14,7 +14,7 @@ import dev.spog.teamlocator.client.RelayLang;
 import dev.spog.teamlocator.client.SeenPlayers;
 import dev.spog.teamlocator.client.TeamLocatorClient;
 import dev.spog.teamlocator.client.config.TeamConfig;
-import dev.spog.teamlocator.client.config.TrustEntry;
+import dev.spog.teamlocator.client.trust.TrustEntry;
 import dev.spog.teamlocator.client.groups.Group;
 import dev.spog.teamlocator.client.groups.Groups;
 import dev.spog.teamlocator.client.net.NameLookup;
@@ -1351,7 +1351,6 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
         body.columnHeading(RelayLang.text("relay.config.column.visibility"), 1, 2);
         body.endHeadings();
         Set<UUID> online = Groups.online(g.id);
-        TeamConfig.TrustList trustList = config.activeList();
         for (Group.Member m : ordered(g, online)) {
             UUID id = safe(m);
             if (body.rowHovered()) {
@@ -1360,7 +1359,7 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
             if (id != null && !id.equals(Groups.self())) {
                 // The trust list decides for anyone it has an entry for, so its switches stand in
                 // here, greyed: changing them is done there.
-                TrustEntry entry = trustList != null ? TeamConfig.entryIn(trustList, id) : null;
+                TrustEntry entry = config.trustEntry(id);
                 boolean muted = entry != null ? entry.mutePings : prefs.muted || prefs.mutedMembers.contains(m.id);
                 boolean sharing = entry != null ? !entry.hidden : g.sharing && !prefs.hiddenMembers.contains(m.id);
                 body.columnSwitch(0, 2, muted, entry == null && !prefs.muted, on -> {

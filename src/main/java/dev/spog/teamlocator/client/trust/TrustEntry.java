@@ -1,4 +1,4 @@
-package dev.spog.teamlocator.client.config;
+package dev.spog.teamlocator.client.trust;
 
 import java.util.UUID;
 

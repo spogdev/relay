@@ -1,4 +1,4 @@
-package dev.spog.teamlocator.client.gui;
+package dev.spog.teamlocator.client.trust;
 
 import net.minecraft.client.gui.cursor.StandardCursors;
 import dev.spog.spore.ui.screen.SporeConfigScreen;
@@ -8,9 +8,10 @@ import dev.spog.spore.ui.theme.SporeTheme;
 import dev.spog.spore.ui.widget.SporeDropdown;
 import dev.spog.spore.ui.widget.SporeTextBox;
 import dev.spog.teamlocator.client.RelayLang;
+import dev.spog.teamlocator.client.RelaySettings;
 import dev.spog.teamlocator.client.TeamLocatorClient;
 import dev.spog.teamlocator.client.config.TeamConfig;
-import dev.spog.teamlocator.client.config.TrustEntry;
+import dev.spog.teamlocator.client.gui.MenuControls;
 import dev.spog.teamlocator.client.groups.Groups;
 import dev.spog.teamlocator.client.net.NameLookup;
 import net.fabricmc.api.EnvType;
@@ -82,12 +83,20 @@ public final class TrustListPanel {
         nameInput.setHint(RelayLang.text("relay.config.add_player"));
     }
 
+    /** The banner shown until a relay says otherwise. */
+    public static RelaySettings.Banner builtInBanner() {
+        String link = "[" + RelayLang.text("relay.config.trust_deprecated.groups").getString() + "](groups)";
+        return new RelaySettings.Banner("trust", "top",
+                RelayLang.text("relay.config.trust_deprecated", link).getString());
+    }
+
     /** The name box, for the screen to register. */
     public SporeTextBox nameInput() {
         return nameInput;
     }
 
-    public void draw(SporeConfigScreen<?>.Body body) {
+    /** @param row told the name of each row before it is drawn, for the banners above it */
+    public void draw(SporeConfigScreen<?>.Body body, Consumer<String> row) {
         // With no server there is no server list to edit: pin the mode to
         // GLOBAL and grey the control out rather than letting it select an
         // unusable state.
@@ -97,7 +106,7 @@ public final class TrustListPanel {
             config.save();
         }
 
-        drawDeprecationNotice(body);
+        row.accept("section.trust");
         body.section(RelayLang.text("relay.config.section.trust"));
 
         activeMode.setEntries(List.of(
@@ -110,11 +119,13 @@ public final class TrustListPanel {
         // Drawn here, not by the dropdown, which mutes its label while disabled: outside a server only
         // the control is unavailable, and the label should still match the Add Player row below it.
         // After the dropdown, so the row's hover highlight it paints sits under the label too.
+        row.accept("active_list");
         int activeListY = body.controlLabelY();
         body.dropdown(Text.empty(), activeMode, config.activeMode, null);
         body.graphics().drawText(body.font(), RelayLang.text("relay.config.active_list"),
                 body.x(), activeListY, SporeTheme.LABEL_COLOR, true);
 
+        row.accept("add_player");
         drawAddPlayerRow(body);
 
         // The X's zone fires from mouseClicked, a separate pass from this one, so it records its
@@ -261,92 +272,6 @@ public final class TrustListPanel {
                     body.controlLabelY(), addStatusColor, false);
         }
         body.advance(SporeTheme.ROW_HEIGHT + 8);
-    }
-
-    /**
-     * The note above the list that groups replace it, wrapped to the panel, its "groups" a link to
-     * the Groups menu.
-     */
-    private void drawDeprecationNotice(SporeConfigScreen<?>.Body body) {
-        var font = body.font();
-        int pad = 6;
-        int left = body.x();
-        int right = body.right() - SporeTheme.CARD_PADDING;
-        int textWidth = right - left - pad * 2;
-        String link = RelayLang.text("relay.config.trust_deprecated.groups").getString();
-        String[] parts = RelayLang.text("relay.config.trust_deprecated", "\u0000").getString().split("\u0000", 2);
-        // Words laid out by hand rather than split by the font, so the link's place is known for its click zone.
-        // Each word: its text, whether it is the link, and whether it follows the one before with no space.
-        List<String> words = new java.util.ArrayList<>();
-        List<Boolean> linked = new java.util.ArrayList<>();
-        List<Boolean> glued = new java.util.ArrayList<>();
-        for (int i = 0; i < parts.length; i++) {
-            String part = parts[i];
-            boolean first = true;
-            for (String w : part.split(" ", -1)) {
-                if (!w.isEmpty()) {
-                    words.add(w);
-                    linked.add(false);
-                    // Punctuation straight after the link, "groups." say, stays on its line.
-                    glued.add(first && i > 0 && !words.isEmpty() && words.size() > 1 && linked.get(words.size() - 2));
-                }
-                first = false;
-            }
-            if (i == 0 && parts.length > 1) {
-                words.add(link);
-                linked.add(true);
-                glued.add(!part.isEmpty() && !part.endsWith(" "));
-            }
-        }
-        int space = font.getWidth(" ");
-        int lineH = font.fontHeight + 2;
-        List<int[]> placed = new java.util.ArrayList<>();
-        int x = 0;
-        int line = 0;
-        for (int i = 0; i < words.size(); i++) {
-            int w = font.getWidth(words.get(i));
-            boolean stick = glued.get(i) && x > 0;
-            int gap = x > 0 && !stick ? space : 0;
-            if (!stick && x > 0 && x + gap + w > textWidth) {
-                x = 0;
-                line++;
-                gap = 0;
-            }
-            x += gap;
-            placed.add(new int[] {x, line});
-            x += w;
-        }
-        int top = body.y() - 2;
-        int height = (line + 1) * lineH + pad * 2 - 2;
-        SporeDraw.panel(body.graphics(), left, top, right, top + height, SporeTheme.DANGER_FILL,
-                SporeTheme.DANGER_BORDER);
-        for (int i = 0; i < words.size(); i++) {
-            int wx = left + pad + placed.get(i)[0];
-            int wy = top + pad + placed.get(i)[1] * lineH;
-            String word = words.get(i);
-            if (!linked.get(i)) {
-                body.graphics().drawText(font, Text.literal(word), wx, wy, SporeTheme.DANGER_TEXT, false);
-                continue;
-            }
-            int w = font.getWidth(word);
-            boolean hovered = SporeDraw.inside(body.mouseX(), body.mouseY(), wx, wy - 1, w, font.fontHeight + 2);
-            body.graphics().drawText(font, Text.literal(word).styled(s -> s.withUnderline(true)), wx, wy,
-                    hovered ? SporeTheme.TEXT_HOVER_COLOR : SporeTheme.ACCENT, false);
-            linkBounds = new int[] {wx, wy - 1, wx + w, wy + font.fontHeight + 1};
-            body.addZone(new Zone(wx, wy - 1, wx + w, wy + font.fontHeight + 1,
-                    MenuControls.clicking(TrustListPanel::openGroups), StandardCursors.POINTING_HAND));
-        }
-        body.advance(height + 10);
-    }
-
-    /** Where the notice's "groups" link was last drawn, left, top, right, bottom; for the client gametest. */
-    int[] linkBounds;
-
-    /** The Groups menu, over whatever screen is open, which it goes back to. */
-    private static void openGroups() {
-        MinecraftClient mc = MinecraftClient.getInstance();
-        mc.setScreen(new RelayMenuScreen(mc.currentScreen, TeamLocatorClient.CONFIG, mc.world == null,
-                RelayMenuScreen.Tab.GROUPS));
     }
 
     /**

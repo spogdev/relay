@@ -36,6 +36,10 @@ public class GroupsGameTest implements FabricClientGameTest {
     private static final UUID ALEX = UUID.fromString("6ab43178-89fd-4905-97f6-0f67d9d76fd9");
     /** Where Notch's face is in the first row, and the chat's title, at GUI scale 1. */
     private static final UUID HYPIXEL = UUID.fromString("f7c77d99-9f15-4a66-a87d-c4a51ef30d19");
+    /** The other-servers dropdown: shut, at the foot of the page; open, under this server's two cards. */
+    private static final int ELSEWHERE_X = 427;
+    private static final int ELSEWHERE_Y = 389;
+    private static final int ELSEWHERE_OPEN_Y = 194;
     private static final int FACE_X = 291;
     private static final int FACE_Y = 119;
     private static final int TITLE_X = 427;
@@ -133,6 +137,17 @@ public class GroupsGameTest implements FabricClientGameTest {
                 context.waitTicks(3);
                 context.runOnClient(client -> check(!menu.isPauseScreen(), "the popup does not pause"));
                 context.takeScreenshot("relay-groups-ingame");
+
+                // The dropdown under this server's groups shows those of other servers.
+                context.getInput().setCursorPos(ELSEWHERE_X, ELSEWHERE_Y);
+                context.getInput().pressMouse(com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT);
+                context.waitTicks(2);
+                context.runOnClient(client -> check(menu.showElsewhereForTest(), "a click opens the dropdown"));
+                context.takeScreenshot("relay-groups-elsewhere");
+                context.getInput().setCursorPos(ELSEWHERE_X, ELSEWHERE_OPEN_Y);
+                context.getInput().pressMouse(com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT);
+                context.waitTicks(2);
+                context.runOnClient(client -> check(!menu.showElsewhereForTest(), "a second click shuts it"));
 
                 // Hovering a face names its player above it.
                 context.getInput().setCursorPos(FACE_X, FACE_Y);

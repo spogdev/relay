@@ -134,6 +134,8 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
     private final TeamConfig config;
     /** Opened from the multiplayer screen: every group, under its server, and no new ones. */
     private final boolean everyServer;
+    /** The height of the separator that opens the other servers' groups: a line of text. */
+    private static final int ELSEWHERE_H = 9;
     /** Whether the in-game Groups tab's dropdown of other servers' groups is open. */
     private boolean showElsewhere;
     private final SporeTextBox createName;
@@ -395,7 +397,7 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
                 drawCards(body, List.of(), scroll, RelayLang.text("relay.groups.none_anywhere"));
                 return;
             }
-            byServer.values().forEach(groups -> drawServer(body, groups));
+            byServer.values().forEach(groups -> drawServer(body, groups, true));
             return;
         }
 
@@ -417,48 +419,75 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
             // Open, this server's box is only as tall as its cards and the page scrolls on.
             drawCards(body, here, -1, none);
             drawElsewhereBar(body, elsewhere);
-            body.advance(SporeTheme.CONTROL_H + 4);
-            elsewhere.values().forEach(groups -> drawServer(body, groups));
+            body.advance(ELSEWHERE_H + 8);
+            // The separator just drawn stands in for the line above the first server's name.
+            boolean ruled = false;
+            for (List<Group> groups : elsewhere.values()) {
+                drawServer(body, groups, ruled);
+                ruled = true;
+            }
         } else {
             // Shut, this server's box fills the view down to the bar, which ends the page.
-            boolean fills = drawCards(body, here, scroll, none, 10 + SporeTheme.CONTROL_H);
+            boolean fills = drawCards(body, here, scroll, none, 10 + ELSEWHERE_H);
             drawElsewhereBar(body, elsewhere);
-            body.advance(SporeTheme.CONTROL_H + (fills ? 0 : 6) - SporeTheme.CARD_PADDING);
+            body.advance(ELSEWHERE_H + (fills ? 0 : 6) - SporeTheme.CARD_PADDING);
         }
     }
 
-    /** One server's groups under its name, as the group's owner had it, over its address. */
-    private void drawServer(Body body, List<Group> groups) {
+    /**
+     * One server's groups under its name, as the group's owner had it, over its address; with the
+     * usual line above the name if {@code ruled}.
+     */
+    private void drawServer(Body body, List<Group> groups, boolean ruled) {
         Group first = groups.get(0);
         String address = first.serverHeading();
         String title = first.label != null && !first.label.isBlank() ? first.label : address;
-        body.section(Text.literal(title), title.equals(address) ? null : Text.literal(address));
+        Text description = title.equals(address) ? null : Text.literal(address);
+        if (ruled) {
+            body.section(Text.literal(title), description);
+        } else {
+            body.graphics().drawTextWithShadow(body.font(), Text.literal(title), body.x(), body.y(), SporeTheme.TITLE_COLOR);
+            body.advance(body.font().fontHeight + (description == null ? 10 : 4));
+            if (description != null) {
+                body.graphics().drawTextWithShadow(body.font(), description, body.x(), body.y(), SporeTheme.MUTED_COLOR);
+                body.advance(body.font().fontHeight + 6);
+            }
+        }
         drawCards(body, groups, -1, null);
     }
 
-    /** The dropdown that shows the groups of other servers, at the current row. */
+    /**
+     * The separator under this server's groups, at the current row: "Other Servers" set into the
+     * line, which opens and shuts the other servers' groups when clicked.
+     */
     private void drawElsewhereBar(Body body, Map<String, List<Group>> elsewhere) {
         DrawContext gfx = body.graphics();
+        var font = body.font();
         int left = body.x();
         int right = body.right() - SporeTheme.CARD_PADDING;
         int top = body.y();
-        int bottom = top + SporeTheme.CONTROL_H;
-        boolean hovered = body.mouseY() >= body.viewTop() && body.mouseY() < body.viewBottom()
-                && SporeDraw.inside(body.mouseX(), body.mouseY(), left, top, right - left, SporeTheme.CONTROL_H);
-        SporeDraw.roundedPanel(gfx, left, top, right, bottom, SporeTheme.PANEL_RADIUS, cardFill(),
-                hovered ? SporeTheme.CONTROL_BORDER_ACTIVE : SporeTheme.CARD_BORDER);
+        // A little more than the text's own height, so the line is easy to hit.
+        int zoneTop = Math.max(top - 4, body.viewTop());
+        int zoneBottom = Math.min(top + ELSEWHERE_H + 3, body.viewBottom());
+        boolean hovered = SporeDraw.inside(body.mouseX(), body.mouseY(), left, zoneTop, right - left,
+                zoneBottom - zoneTop);
+        int color = hovered ? SporeTheme.LABEL_COLOR : SporeTheme.MUTED_COLOR;
+        int line = hovered ? SporeTheme.CONTROL_BORDER_ACTIVE : SporeTheme.DIVIDER;
+
         int count = elsewhere.values().stream().mapToInt(List::size).sum();
-        gfx.drawText(body.font(), RelayLang.text("relay.groups.elsewhere", count), left + 8, top + 6,
-                SporeTheme.LABEL_COLOR, false);
-        // A dropdown's caret: pointing down when shut, up when open.
-        int caretX = right - 10;
-        int tipY = top + SporeTheme.CONTROL_H / 2 + (showElsewhere ? -1 : 1);
+        Text label = RelayLang.text("relay.groups.elsewhere", count);
+        // The words and the caret after them, centred, with the line running out to either side.
+        int start = (left + right - (font.getWidth(label) + 11)) / 2;
+        int caretX = start + font.getWidth(label) + 8;
+        gfx.fill(left, top + 3, start - 6, top + 4, line);
+        gfx.drawText(font, label, start, top, color, false);
+        // Pointing down when shut, up when open.
+        int tipY = top + 3 + (showElsewhere ? -1 : 1);
         for (int i = 0; i < 3; i++) {
             int rowY = tipY + (showElsewhere ? i : -i);
-            gfx.fill(caretX - i, rowY, caretX + i + 1, rowY + 1, SporeTheme.MUTED_COLOR);
+            gfx.fill(caretX - i, rowY, caretX + i + 1, rowY + 1, color);
         }
-        int zoneTop = Math.max(top, body.viewTop());
-        int zoneBottom = Math.min(bottom, body.viewBottom());
+        gfx.fill(caretX + 9, top + 3, right, top + 4, line);
         if (zoneBottom > zoneTop) {
             body.addZone(new Zone(left, zoneTop, right, zoneBottom,
                     MenuControls.clicking(() -> showElsewhere = !showElsewhere), StandardCursors.POINTING_HAND));

@@ -411,8 +411,8 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
 
     /** Create, at the right end of the heading just drawn, centred on its text. */
     private void drawCreateButton(Body body) {
-        drawHeadingButton(body, RelayLang.text("relay.groups.create"), () -> prompt(
-                RelayLang.text("relay.groups.create.prompt"), createName, RelayLang.text("relay.groups.create"),
+        drawHeadingButton(body, MenuControls.adding(RelayLang.text("relay.groups.create")), () -> prompt(
+                RelayLang.text("relay.groups.create.prompt"), createName, MenuControls.adding(RelayLang.text("relay.groups.create")),
                 this::createGroup));
     }
 
@@ -429,7 +429,7 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
     /** The blocked players, a row each with Unblock, and Block to add one by name. */
     private void drawBlocked(Body body) {
         body.section(RelayLang.text("relay.blocked.section"));
-        drawHeadingButton(body, RelayLang.text("relay.blocked.add"), this::openBlock);
+        drawHeadingButton(body, MenuControls.adding(RelayLang.text("relay.blocked.add")), this::openBlock);
         // Clear of the Block button, which reaches below the heading's text.
         body.advance(8);
         if (blockMissing != null) {
@@ -473,7 +473,7 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
         inviteTo = null;
         suggestBox = blockName;
         suggestions = List.of();
-        prompt(RelayLang.text("relay.blocked.prompt"), blockName, RelayLang.text("relay.blocked.add"), this::block);
+        prompt(RelayLang.text("relay.blocked.prompt"), blockName, MenuControls.adding(RelayLang.text("relay.blocked.add")), this::block);
     }
 
     private void block(String typed) {
@@ -800,7 +800,7 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
 
     /** Opens the Create popup, for the client gametest. */
     public void openCreateForTest() {
-        prompt(RelayLang.text("relay.groups.create.prompt"), createName, RelayLang.text("relay.groups.create"),
+        prompt(RelayLang.text("relay.groups.create.prompt"), createName, MenuControls.adding(RelayLang.text("relay.groups.create")),
                 this::createGroup);
     }
 
@@ -810,7 +810,8 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
         inviteTo = g;
         suggestBox = inviteName;
         suggestions = List.of();
-        prompt(RelayLang.text("relay.groups.invite.prompt"), inviteName, RelayLang.text("relay.groups.invite.send"),
+        prompt(RelayLang.text("relay.groups.invite.prompt"), inviteName,
+                MenuControls.adding(RelayLang.text("relay.groups.invite.send")),
                 typed -> invite(g, typed));
     }
 

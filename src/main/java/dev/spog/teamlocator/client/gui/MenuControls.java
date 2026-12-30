@@ -31,6 +31,11 @@ public final class MenuControls {
         PLAIN, DANGER, GO
     }
 
+    /** {@code label} with a plus before it, for a button that adds something. */
+    public static Text adding(Text label) {
+        return Text.literal("+ ").append(label);
+    }
+
     /** A button drawn in a row, so it scrolls with it, coloured by what it does. */
     public static void drawButton(SporeConfigScreen<?>.Body body, int x, int top, int width, Text label,
                            Tone tone, Runnable onPress) {

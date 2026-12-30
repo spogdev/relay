@@ -259,7 +259,8 @@ public final class TrustListPanel {
         // The Add button, drawn rather than a widget so it scrolls with the
         // row it belongs to.
         int buttonX = boxX + 135;
-        MenuControls.drawButton(body, buttonX, top, 65, RelayLang.text("relay.config.add"), MenuControls.Tone.PLAIN,
+        MenuControls.drawButton(body, buttonX, top, 65,
+                MenuControls.adding(RelayLang.text("relay.config.add")), MenuControls.Tone.PLAIN,
                 this::addTypedPlayer);
 
         // Between the label and the box, ending just short of the box: beside the button it ran off

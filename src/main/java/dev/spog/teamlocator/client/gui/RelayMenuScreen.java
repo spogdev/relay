@@ -134,6 +134,8 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
     private final TeamConfig config;
     /** Opened from the multiplayer screen: every group, under its server, and no new ones. */
     private final boolean everyServer;
+    /** Whether the in-game Groups tab's dropdown of other servers' groups is open. */
+    private boolean showElsewhere;
     private final SporeTextBox createName;
     private final SporeTextBox inviteName;
     private final SporeTextBox renameBox;
@@ -262,6 +264,11 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
         return false;
     }
 
+    /** Whether the dropdown of other servers' groups is open, for the client gametest. */
+    public boolean showElsewhereForTest() {
+        return showElsewhere;
+    }
+
     /** Switches tabs from outside the screen, for the client gametest. */
     public void openTabForTest(Tab tab) {
         setActiveTab(tab);
@@ -388,14 +395,7 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
                 drawCards(body, List.of(), scroll, RelayLang.text("relay.groups.none_anywhere"));
                 return;
             }
-            byServer.forEach((server, groups) -> {
-                // The server's name as the group's owner had it, over its address.
-                Group first = groups.get(0);
-                String address = first.serverHeading();
-                String title = first.label != null && !first.label.isBlank() ? first.label : address;
-                body.section(Component.literal(title), title.equals(address) ? null : Component.literal(address));
-                drawCards(body, groups, -1, null);
-            });
+            byServer.values().forEach(groups -> drawServer(body, groups));
             return;
         }
 
@@ -406,7 +406,63 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
             return;
         }
         drawCreateButton(body);
-        drawCards(body, Groups.here(), scroll, RelayLang.text("relay.groups.none_here"));
+        List<Group> here = Groups.here();
+        Component none = RelayLang.text("relay.groups.none_here");
+        Map<String, List<Group>> elsewhere = Groups.byServer();
+        elsewhere.values().forEach(groups -> groups.removeAll(here));
+        elsewhere.values().removeIf(List::isEmpty);
+        if (elsewhere.isEmpty()) {
+            drawCards(body, here, scroll, none);
+        } else if (showElsewhere) {
+            // Open, this server's box is only as tall as its cards and the page scrolls on.
+            drawCards(body, here, -1, none);
+            drawElsewhereBar(body, elsewhere);
+            body.advance(SporeTheme.CONTROL_H + 4);
+            elsewhere.values().forEach(groups -> drawServer(body, groups));
+        } else {
+            // Shut, this server's box fills the view down to the bar, which ends the page.
+            boolean fills = drawCards(body, here, scroll, none, 10 + SporeTheme.CONTROL_H);
+            drawElsewhereBar(body, elsewhere);
+            body.advance(SporeTheme.CONTROL_H + (fills ? 0 : 6) - SporeTheme.CARD_PADDING);
+        }
+    }
+
+    /** One server's groups under its name, as the group's owner had it, over its address. */
+    private void drawServer(Body body, List<Group> groups) {
+        Group first = groups.get(0);
+        String address = first.serverHeading();
+        String title = first.label != null && !first.label.isBlank() ? first.label : address;
+        body.section(Component.literal(title), title.equals(address) ? null : Component.literal(address));
+        drawCards(body, groups, -1, null);
+    }
+
+    /** The dropdown that shows the groups of other servers, at the current row. */
+    private void drawElsewhereBar(Body body, Map<String, List<Group>> elsewhere) {
+        GuiGraphicsExtractor gfx = body.graphics();
+        int left = body.x();
+        int right = body.right() - SporeTheme.CARD_PADDING;
+        int top = body.y();
+        int bottom = top + SporeTheme.CONTROL_H;
+        boolean hovered = body.mouseY() >= body.viewTop() && body.mouseY() < body.viewBottom()
+                && SporeDraw.inside(body.mouseX(), body.mouseY(), left, top, right - left, SporeTheme.CONTROL_H);
+        SporeDraw.roundedPanel(gfx, left, top, right, bottom, SporeTheme.PANEL_RADIUS, cardFill(),
+                hovered ? SporeTheme.CONTROL_BORDER_ACTIVE : SporeTheme.CARD_BORDER);
+        int count = elsewhere.values().stream().mapToInt(List::size).sum();
+        gfx.text(body.font(), RelayLang.text("relay.groups.elsewhere", count), left + 8, top + 6,
+                SporeTheme.LABEL_COLOR, false);
+        // A dropdown's caret: pointing down when shut, up when open.
+        int caretX = right - 10;
+        int tipY = top + SporeTheme.CONTROL_H / 2 + (showElsewhere ? -1 : 1);
+        for (int i = 0; i < 3; i++) {
+            int rowY = tipY + (showElsewhere ? i : -i);
+            gfx.fill(caretX - i, rowY, caretX + i + 1, rowY + 1, SporeTheme.MUTED_COLOR);
+        }
+        int zoneTop = Math.max(top, body.viewTop());
+        int zoneBottom = Math.min(bottom, body.viewBottom());
+        if (zoneBottom > zoneTop) {
+            body.addZone(new Zone(left, zoneTop, right, zoneBottom,
+                    MenuControls.clicking(() -> showElsewhere = !showElsewhere), CursorTypes.POINTING_HAND));
+        }
     }
 
     /** Create, at the right end of the heading just drawn, centred on its text. */
@@ -1015,17 +1071,26 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
      * heading's text as that text is below the top of the panel, so the two spacings match.
      */
     private void drawCards(Body body, List<Group> groups, int scroll, Component empty) {
+        drawCards(body, groups, scroll, empty, 0);
+    }
+
+    /** The same, leaving {@code below} pixels under a filled box for what follows; whether it filled. */
+    private boolean drawCards(Body body, List<Group> groups, int scroll, Component empty, int below) {
         // section() leaves the row a line and 10px below the heading's top; the box goes a line
         // and CARD_PADDING below it, CARD_PADDING being where the body's first text sits.
         int boxTop = body.y() - 10 + SporeTheme.CARD_PADDING;
         int boxLeft = body.x();
         int boxRight = body.right() - SporeTheme.CARD_PADDING;
         int inner = Math.max(0, groups.size() * ROW_H + (groups.size() - 1) * ROW_GAP);
+        // An empty box that may not fill the view still needs the height of a row for its words.
+        if (groups.isEmpty() && empty != null) {
+            inner = ROW_H;
+        }
         int boxBottom = boxTop + 2 * CARDS_BOX_PAD + inner;
         // With a scroll given, the box reaches down to the foot of the view, as the invites'
         // does, until there are more cards than fit; then it ends after them and the page
         // scrolls. The view's foot is taken unscrolled, so scrolling cannot change which.
-        int fillBottom = scroll >= 0 ? body.viewBottom() - 6 - scroll : Integer.MIN_VALUE;
+        int fillBottom = scroll >= 0 ? body.viewBottom() - 6 - scroll - below : Integer.MIN_VALUE;
         boolean fills = boxBottom <= fillBottom;
         if (fills) {
             boxBottom = fillBottom;
@@ -1043,7 +1108,7 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
             drawRow(body, g, boxLeft + CARDS_BOX_PAD, top, boxRight - CARDS_BOX_PAD);
             top += ROW_H + ROW_GAP;
         }
-        if (scroll < 0) {
+        if (scroll < 0 || below > 0) {
             // One of several boxes: the next heading follows 10px below.
             body.advance(boxBottom + 10 - body.y());
         } else {
@@ -1051,6 +1116,7 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
             // scroll; otherwise it ends the same 6px below the box, reached by scrolling.
             body.advance(boxBottom - body.y() - SporeTheme.CARD_PADDING + (fills ? 0 : 6));
         }
+        return fills;
     }
 
     /** One group's row, from {@code top}: its name, its members' faces, and who is on. Opens its chat. */

@@ -40,6 +40,8 @@ import java.util.UUID;
 public class ConfigScreenGameTest implements FabricClientGameTest {
     @Override
     public void runTest(ClientGameTestContext context) {
+        // Screens are looked at straight after acting on them, so nothing glides.
+        dev.spog.spore.ui.screen.Glide.enabled = false;
         if (!Selected.run(ConfigScreenGameTest.class)) {
             return;
         }
@@ -69,14 +71,14 @@ public class ConfigScreenGameTest implements FabricClientGameTest {
         }
 
         // The Trust List tab's notice: its "groups" opens the Groups menu, and Escape comes back.
-        // The Discord and Modrinth buttons beside Done name themselves and open their pages.
+        // The Discord, Modrinth and Ko-fi buttons beside Done name themselves and open their pages.
         context.runOnClient(client -> screen.openTabForTest(TeamLocatorConfigScreen.Tab.GENERAL));
         java.util.List<java.net.URI> opened = new java.util.ArrayList<>();
         var opener = dev.spog.teamlocator.client.gui.LinkButton.opener;
         dev.spog.teamlocator.client.gui.LinkButton.opener = opened::add;
         int linkScale = context.computeOnClient(client -> (int) client.getWindow().getGuiScale());
         java.util.List<int[]> links = context.computeOnClient(client -> screen.linksForTest());
-        String[] linkNames = {"discord", "modrinth"};
+        String[] linkNames = {"discord", "modrinth", "kofi"};
         for (int i = 0; i < links.size(); i++) {
             context.getInput().setCursorPos((links.get(i)[0] + 10) * linkScale, (links.get(i)[1] + 10) * linkScale);
             context.waitTicks(2);
@@ -85,9 +87,21 @@ public class ConfigScreenGameTest implements FabricClientGameTest {
             context.waitTicks(2);
         }
         dev.spog.teamlocator.client.gui.LinkButton.opener = opener;
-        if (!opened.toString().equals("[https://discord.com/invite/3sdSqVqPwq, https://modrinth.com/mod/relay]")) {
-            throw new AssertionError("the link buttons open Discord then Modrinth, got " + opened);
+        if (!opened.toString().equals("[https://discord.com/invite/3sdSqVqPwq, https://modrinth.com/mod/relay,"
+                + " https://ko-fi.com/spogdev]")) {
+            throw new AssertionError("the link buttons open Discord, Modrinth then Ko-fi, got " + opened);
         }
+
+        // With motion back on, a tab change is caught mid-slide, then settled.
+        context.runOnClient(client -> {
+            dev.spog.spore.ui.screen.Glide.enabled = true;
+            screen.openTabForTest(TeamLocatorConfigScreen.Tab.CHAT);
+        });
+        context.waitTicks(2);
+        context.takeScreenshot("relay-slide-mid");
+        context.waitTicks(40);
+        context.takeScreenshot("relay-slide-done");
+        context.runOnClient(client -> dev.spog.spore.ui.screen.Glide.enabled = false);
 
         context.runOnClient(client -> screen.openTabForTest(TeamLocatorConfigScreen.Tab.TRUST));
         context.waitTicks(3);

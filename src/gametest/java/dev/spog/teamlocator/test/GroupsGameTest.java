@@ -15,6 +15,8 @@ import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestServerConnection;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestDedicatedServerContext;
+import net.minecraft.client.gui.components.AbstractWidget;
+import net.minecraft.client.gui.screens.PauseScreen;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen;
 
@@ -155,6 +157,29 @@ public class GroupsGameTest implements FabricClientGameTest {
                 context.runOnClient(client -> check("jeb_".equals(menu.faceTipForTest()),
                         "hovering a face names its player, got " + menu.faceTipForTest()));
                 context.takeScreenshot("relay-groups-face-tooltip");
+
+                // From the pause menu: its small button opens the groups, and closing them goes back.
+                PauseScreen pause = context.computeOnClient(client -> new PauseScreen(true));
+                context.setScreen(() -> pause);
+                context.waitTicks(3);
+                context.takeScreenshot("relay-pause-menu");
+                AbstractWidget small = context.computeOnClient(client -> pause.children().stream()
+                        .filter(AbstractWidget.class::isInstance).map(AbstractWidget.class::cast)
+                        .filter(widget -> widget.getMessage().getString().equals("Relay Groups"))
+                        .findFirst().orElse(null));
+                check(small != null, "the pause menu has the Groups button");
+                double pauseScale = context.computeOnClient(client -> (double) client.getWindow().getGuiScale());
+                context.getInput().setCursorPos((small.getX() + small.getWidth() / 2) * pauseScale,
+                        (small.getY() + small.getHeight() / 2) * pauseScale);
+                context.getInput().pressMouse(com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT);
+                context.waitTicks(2);
+                context.runOnClient(client -> check(client.screen instanceof RelayMenuScreen,
+                        "the pause menu button opens the Relay menu"));
+                context.runOnClient(client -> client.screen.onClose());
+                context.waitTicks(2);
+                context.runOnClient(client -> check(client.screen == pause, "closing it goes back to the pause menu"));
+                context.setScreen(() -> menu);
+                context.waitTicks(2);
 
                 // A click on a group's row opens its chat.
                 context.runOnClient(client -> {

@@ -16,7 +16,8 @@
     "client.KeybindContentsMixin",
     "client.BiomeManagerAccessor",
     "client.ConnectScreenMixin",
-    "client.MouseHandlerMixin"
+    "client.MouseHandlerMixin",
+    "client.PauseScreenMixin"
   ],
   "injectors": {
     "defaultRequire": 1

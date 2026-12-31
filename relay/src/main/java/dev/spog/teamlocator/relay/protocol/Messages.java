@@ -308,6 +308,8 @@ public final class Messages {
         /** False takes trust lists out of v6+ clients altogether. Older clients keep theirs. */
         public boolean trustList = true;
         public List<Banner> banners = new ArrayList<>();
+        /** False takes custom ping colours away, paid for or not, until it is true again. */
+        public boolean customColors = true;
         /** The Stripe payment link for a custom ping colour; blank offers none. */
         public String supportLink = "";
         /** The least that unlocks it, in pence. */

@@ -64,14 +64,18 @@ final class ClientConfigFile {
                 return false;
             }
             read.type = "client-config";
+            if (!read.customColors) {
+                // A client offers to sell whatever it has a link for.
+                read.supportLink = "";
+            }
             List<Messages.Banner> banners = read.banners != null ? new ArrayList<>(read.banners) : new ArrayList<>();
             banners.removeIf(b -> b == null || Objects.toString(b.text, "").isBlank() || b.tab == null);
             read.banners = banners;
             boolean changed = !GSON.toJson(read).equals(GSON.toJson(current));
             current = read;
             if (changed) {
-                LOG.info("client settings: trust lists {}, {} banner(s)", read.trustList ? "on" : "off",
-                        banners.size());
+                LOG.info("client settings: trust lists {}, custom colours {}, {} banner(s)",
+                        read.trustList ? "on" : "off", read.customColors ? "on" : "off", banners.size());
             }
             return changed;
         } catch (IOException | JsonParseException e) {

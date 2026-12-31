@@ -7,6 +7,8 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
+import java.nio.file.attribute.FileTime;
+import java.nio.file.Files;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -19,6 +21,7 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class StripeWebhookTest {
@@ -117,6 +120,21 @@ class StripeWebhookTest {
                 .POST(HttpRequest.BodyPublishers.ofString(body))
                 .build();
         return http.send(request, HttpResponse.BodyHandlers.discarding()).statusCode();
+    }
+
+    @Test
+    void theSettingsCanTakeCustomColoursAway() throws IOException {
+        Path config = dir.resolve("client-config.json");
+        Files.writeString(config, "{\"customColors\": false, \"supportLink\": \"https://buy.example\"}");
+        RelayServer server = new RelayServer(new InetSocketAddress("127.0.0.1", 0));
+        server.useClientConfig(config);
+        server.storeSupportersIn(dir.resolve("supporters.json")).paid("pi_1", PLAYER);
+        assertNull(server.forcedColor(PLAYER, "#ff0000"), "paid for, but switched off");
+
+        Files.writeString(config, "{\"customColors\": true}");
+        Files.setLastModifiedTime(config, FileTime.fromMillis(System.currentTimeMillis() + 2000));
+        server.reloadClientConfig();
+        assertEquals("#ff0000", server.forcedColor(PLAYER, "#ff0000"));
     }
 
     @Test

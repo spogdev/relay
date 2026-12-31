@@ -33,6 +33,7 @@ import net.minecraft.util.Identifier;
 import net.minecraft.util.Util;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -152,10 +153,8 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
     /** The chat window, for the scroll wheel, and how far back it can go. */
     private int[] chatArea;
     private int chatMax;
-    /** How far the invites are scrolled, the box they scroll in, and how far they can go. */
-    private int invitesScroll;
-    private int[] invitesArea;
-    private int invitesMax;
+    /** Whether the invites to other servers' groups are shown under this server's. */
+    private boolean showElsewhereInvites;
 
     /**
      * The face or icon button under the pointer this frame, for its name pinned above it: the
@@ -418,7 +417,7 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
         } else if (showElsewhere) {
             // Open, this server's box is only as tall as its cards and the page scrolls on.
             drawCards(body, here, -1, none);
-            drawElsewhereBar(body, elsewhere);
+            drawGroupsBar(body, elsewhere);
             body.advance(ELSEWHERE_H + 8);
             // The separator just drawn stands in for the line above the first server's name.
             boolean ruled = false;
@@ -429,7 +428,7 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
         } else {
             // Shut, this server's box fills the view down to the bar, which ends the page.
             boolean fills = drawCards(body, here, scroll, none, 10 + ELSEWHERE_H);
-            drawElsewhereBar(body, elsewhere);
+            drawGroupsBar(body, elsewhere);
             body.advance(ELSEWHERE_H + (fills ? 0 : 6) - SporeTheme.CARD_PADDING);
         }
     }
@@ -456,11 +455,16 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
         drawCards(body, groups, -1, null);
     }
 
+    private void drawGroupsBar(Body body, Map<String, List<Group>> elsewhere) {
+        drawElsewhereBar(body, elsewhere.values().stream().mapToInt(List::size).sum(), showElsewhere,
+                () -> showElsewhere = !showElsewhere);
+    }
+
     /**
      * The separator under this server's groups, at the current row: "Other Servers" set into the
-     * line, which opens and shuts the other servers' groups when clicked.
+     * line, which opens and shuts what other servers have when clicked. The invites have one too.
      */
-    private void drawElsewhereBar(Body body, Map<String, List<Group>> elsewhere) {
+    private void drawElsewhereBar(Body body, int count, boolean open, Runnable toggle) {
         DrawContext gfx = body.graphics();
         var font = body.font();
         int left = body.x();
@@ -474,7 +478,6 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
         int color = hovered ? SporeTheme.LABEL_COLOR : SporeTheme.MUTED_COLOR;
         int line = hovered ? SporeTheme.CONTROL_BORDER_ACTIVE : SporeTheme.DIVIDER;
 
-        int count = elsewhere.values().stream().mapToInt(List::size).sum();
         Text label = RelayLang.text("relay.groups.elsewhere", count);
         // The words and the caret after them, centred, with the line running out to either side.
         int start = (left + right - (font.getWidth(label) + 11)) / 2;
@@ -482,15 +485,15 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
         gfx.fill(left, top + 3, start - 6, top + 4, line);
         gfx.drawText(font, label, start, top, color, false);
         // Pointing down when shut, up when open.
-        int tipY = top + 3 + (showElsewhere ? -1 : 1);
+        int tipY = top + 3 + (open ? -1 : 1);
         for (int i = 0; i < 3; i++) {
-            int rowY = tipY + (showElsewhere ? i : -i);
+            int rowY = tipY + (open ? i : -i);
             gfx.fill(caretX - i, rowY, caretX + i + 1, rowY + 1, color);
         }
         gfx.fill(caretX + 9, top + 3, right, top + 4, line);
         if (zoneBottom > zoneTop) {
             body.addZone(new Zone(left, zoneTop, right, zoneBottom,
-                    MenuControls.clicking(() -> showElsewhere = !showElsewhere), StandardCursors.POINTING_HAND));
+                    MenuControls.clicking(toggle), StandardCursors.POINTING_HAND));
         }
     }
 
@@ -513,40 +516,40 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
 
     /** The blocked players, a row each with Unblock, and Block to add one by name. */
     private void drawBlocked(Body body) {
+        int scroll = body.viewTop() + SporeTheme.CARD_PADDING - body.y();
         body.section(RelayLang.text("relay.blocked.section"));
         drawHeadingButton(body, MenuControls.adding(RelayLang.text("relay.blocked.add")), this::openBlock);
-        // Clear of the Block button, which reaches below the heading's text.
-        body.advance(8);
         if (blockMissing != null) {
             body.label(RelayLang.text("relay.config.lookup_failed", blockMissing));
+            body.advance(8);
         }
-        if (config.blocked.isEmpty()) {
-            Text none = RelayLang.text("relay.blocked.none");
-            var font = body.font();
-            int middle = (body.x() + body.right() - SporeTheme.CARD_PADDING) / 2;
-            body.graphics().drawText(font, none, middle - font.getWidth(none) / 2, (body.y() + body.viewBottom()) / 2 - 4,
-                    SporeTheme.MUTED_COLOR, false);
-            return;
-        }
-        List<Map.Entry<String, String>> players = new ArrayList<>(config.blocked.entrySet());
-        players.sort(Map.Entry.comparingByValue(String.CASE_INSENSITIVE_ORDER));
-        for (Map.Entry<String, String> player : players) {
-            UUID id;
+        List<Map.Entry<UUID, String>> players = new ArrayList<>();
+        config.blocked.forEach((key, name) -> {
             try {
-                id = UUID.fromString(player.getKey());
+                players.add(Map.entry(UUID.fromString(key), name));
             } catch (IllegalArgumentException e) {
-                continue;
+                // Not a UUID: a hand-edited config.
             }
-            if (body.rowHovered()) {
-                body.highlightRow();
-            }
-            MenuControls.drawFaceAndName(body.graphics(), body.font(), id, player.getValue(), body.x(), body.y(),
-                    SporeTheme.LABEL_COLOR, false);
-            MenuControls.drawDangerText(body, RelayLang.text("relay.blocked.remove"), () -> {
-                config.unblock(id);
+        });
+        players.sort(Map.Entry.comparingByValue(String.CASE_INSENSITIVE_ORDER));
+        drawBox(body, players, scroll, RelayLang.text("relay.blocked.none"), 0, this::drawBlockedCard);
+    }
+
+    /** One blocked player's card: their face and name, and Unblock at the right end. */
+    private void drawBlockedCard(Body body, Map.Entry<UUID, String> player, int left, int top, int right) {
+        DrawContext gfx = body.graphics();
+        var font = body.font();
+        SporeDraw.roundedPanel(gfx, left, top, right, top + ROW_H, SporeTheme.PANEL_RADIUS, cardFill(),
+                SporeTheme.CARD_BORDER);
+        int textY = top + (ROW_H - 8) / 2;
+        MenuControls.drawFaceAndName(gfx, font, player.getKey(), player.getValue(), left + 8, textY,
+                SporeTheme.LABEL_COLOR, false);
+        Text unblock = RelayLang.text("relay.blocked.remove");
+        if (textY - 4 >= body.viewTop() && textY + 8 <= body.viewBottom()) {
+            MenuControls.drawDangerText(body, unblock, right - 8 - font.getWidth(unblock), textY, () -> {
+                config.unblock(player.getKey());
                 config.save();
             });
-            body.advance(SporeTheme.ROW_HEIGHT);
         }
     }
 
@@ -750,87 +753,97 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
     }
 
     /**
-     * The invites, a card each in a dark box that fills the rest of the page, so the page never
-     * scrolls; the box scrolls under the wheel instead when there are more than fit.
+     * The invites to groups on this server, a card each in a dark box, and under it those to other
+     * servers' groups, shut away as the groups tab does with theirs. Away from any server, all of
+     * them are in the one box.
      */
     private void drawInvites(Body body) {
-        DrawContext gfx = body.graphics();
-        var font = body.font();
-        List<Groups.Invite> invites = Groups.invites();
-        body.section(RelayLang.text("relay.groups.invites"));
-        int boxTop = body.y() - 10 + SporeTheme.CARD_PADDING;
-        int boxLeft = body.x();
-        int boxRight = body.right() - SporeTheme.CARD_PADDING;
-        int boxBottom = body.viewBottom() - 6;
-        SporeDraw.roundedPanel(gfx, boxLeft, boxTop, boxRight, boxBottom, SporeTheme.PANEL_RADIUS,
-                boxFill(), SporeTheme.CARD_BORDER);
-        invitesArea = new int[] {boxLeft, boxTop, boxRight, boxBottom};
-        if (invites.isEmpty()) {
-            invitesScroll = 0;
-            invitesMax = 0;
-            Text none = RelayLang.text("relay.groups.invites.none");
-            gfx.drawText(font, none, (boxLeft + boxRight - font.getWidth(none)) / 2, (boxTop + boxBottom) / 2 - 4,
-                    SporeTheme.MUTED_COLOR, false);
-        } else {
-            int inner = invites.size() * ROW_H + (invites.size() - 1) * ROW_GAP;
-            int view = boxBottom - boxTop - 2 * CARDS_BOX_PAD;
-            invitesMax = Math.max(0, inner - view);
-            invitesScroll = Math.clamp(invitesScroll, 0, invitesMax);
-            int clipTop = boxTop + 1;
-            int clipBottom = boxBottom - 1;
-            gfx.enableScissor(boxLeft + 1, clipTop, boxRight - 1, clipBottom);
-            int top = boxTop + CARDS_BOX_PAD - invitesScroll;
-            int cardRight = boxRight - CARDS_BOX_PAD - (invitesMax > 0 ? 6 : 0);
-            for (Groups.Invite invite : invites) {
-                if (top + ROW_H > clipTop && top < clipBottom) {
-                    drawInvite(body, invite, boxLeft + CARDS_BOX_PAD, top, cardRight, clipTop, clipBottom);
-                }
-                top += ROW_H + ROW_GAP;
-            }
-            gfx.disableScissor();
-            if (invitesMax > 0) {
-                SporeDraw.scrollbar(gfx, boxRight - 5, boxTop + 3, boxBottom - boxTop - 6, view, inner,
-                        invitesScroll);
-            }
+        int scroll = body.viewTop() + SporeTheme.CARD_PADDING - body.y();
+        List<Groups.Invite> here = new ArrayList<>();
+        List<Groups.Invite> elsewhere = new ArrayList<>();
+        for (Groups.Invite invite : Groups.invites()) {
+            (!everyServer && Groups.isHere(invite.server()) ? here : elsewhere).add(invite);
         }
-        body.advance(boxBottom - body.y() - SporeTheme.CARD_PADDING);
+        body.section(RelayLang.text("relay.groups.invites"));
+        Text none = RelayLang.text("relay.groups.invites.none");
+        if (everyServer) {
+            drawBox(body, elsewhere, scroll, none, 0, (b, i, l, t, r) -> drawInvite(b, i, l, t, r, true));
+            return;
+        }
+        CardDraw<Groups.Invite> ours = (b, i, l, t, r) -> drawInvite(b, i, l, t, r, false);
+        if (elsewhere.isEmpty()) {
+            drawBox(body, here, scroll, none, 0, ours);
+        } else if (showElsewhereInvites) {
+            drawBox(body, here, -1, none, 0, ours);
+            drawInvitesBar(body, elsewhere.size());
+            body.advance(ELSEWHERE_H + 8);
+            drawBox(body, elsewhere, -1, null, 0, (b, i, l, t, r) -> drawInvite(b, i, l, t, r, true));
+        } else {
+            boolean fills = drawBox(body, here, scroll, none, 10 + ELSEWHERE_H, ours);
+            drawInvitesBar(body, elsewhere.size());
+            body.advance(ELSEWHERE_H + (fills ? 0 : 6) - SporeTheme.CARD_PADDING);
+        }
+    }
+
+    private void drawInvitesBar(Body body, int count) {
+        drawElsewhereBar(body, count, showElsewhereInvites, () -> showElsewhereInvites = !showElsewhereInvites);
     }
 
     /**
-     * One invite's card: the inviter's face, the group's name, who sent it and from where, and a
-     * square tick and cross at the right end. Clicks only count inside {@code clipTop..clipBottom}.
+     * One invite's card: the group's name and a face for each member who fits, the owner first, and
+     * a square tick and cross at the right end. With {@code elsewhere}, hovering the card shows the
+     * server's address above it.
      */
-    private void drawInvite(Body body, Groups.Invite invite, int left, int top, int right, int clipTop,
-                            int clipBottom) {
+    private void drawInvite(Body body, Groups.Invite invite, int left, int top, int right, boolean elsewhere) {
         DrawContext gfx = body.graphics();
         var font = body.font();
         int bottom = top + ROW_H;
+        int mx = body.mouseX();
+        int my = body.mouseY();
+        boolean inView = my >= body.viewTop() && my < body.viewBottom();
         SporeDraw.roundedPanel(gfx, left, top, right, bottom, SporeTheme.PANEL_RADIUS, cardFill(),
                 SporeTheme.CARD_BORDER);
         int mid = top + ROW_H / 2;
-        int x = left + 6;
-        MenuControls.drawFace(gfx, invite.fromUuid(), x, mid - 4);
-        x += FACE + 6;
 
         int acceptLeft = right - 6 - SQUARE;
         int declineLeft = acceptLeft - 4 - SQUARE;
         int buttonTop = mid - SQUARE / 2;
-        boolean clickable = buttonTop >= clipTop && buttonTop + SQUARE <= clipBottom;
-        // Half out of the box, a card's buttons are drawn the same but do nothing, so no click
-        // lands past the box's edge.
+        boolean clickable = buttonTop >= body.viewTop() && buttonTop + SQUARE <= body.viewBottom();
+        // Half out of the view, a card's buttons are drawn the same but do nothing, so no click
+        // lands past its edge.
         drawIconButton(body, declineLeft, buttonTop, REJECT, MARK, MenuControls.Tone.DANGER,
                 clickable ? () -> Groups.answer(invite, false) : () -> { });
         drawIconButton(body, acceptLeft, buttonTop, ACCEPT, MARK, MenuControls.Tone.GO,
                 clickable ? () -> askToJoin(invite, () -> Groups.answer(invite, true), () -> { }) : () -> { });
 
         int textY = mid - 4;
-        String name = SporeDraw.trim(font, invite.name(), (declineLeft - 8 - x) / 2);
-        gfx.drawText(font, Text.literal(name), x, textY, SporeTheme.TITLE_COLOR, false);
-        int end = x + font.getWidth(name) + 6;
-        String detail = RelayLang.text("relay.groups.invite.from", invite.from(), Groups.address(invite.server()))
-                .getString();
-        gfx.drawText(font, font.trimToWidth(detail, Math.max(declineLeft - 8 - end, 0)), end, textY,
-                SporeTheme.MUTED_COLOR, false);
+        String name = SporeDraw.trim(font, invite.name(), (right - left) / 3);
+        gfx.drawText(font, Text.literal(name), left + 8, textY, SporeTheme.TITLE_COLOR, false);
+        int x = left + 8 + font.getWidth(name) + 8;
+        int faceTop = textY - 3;
+        List<Group.Member> members = new ArrayList<>(invite.members() == null ? List.of() : invite.members());
+        members.sort(Comparator.comparing((Group.Member m) -> !m.id.equals(invite.fromId()))
+                .thenComparing(m -> m.name == null ? "" : m.name, String.CASE_INSENSITIVE_ORDER));
+        int fits = Math.max(0, (declineLeft - 8 - x + FACE_GAP) / (FACE + FACE_GAP));
+        int shown = members.size() <= fits ? members.size() : Math.max(0, fits - 1);
+        boolean onFace = false;
+        for (int i = 0; i < shown; i++) {
+            Group.Member m = members.get(i);
+            MenuControls.drawFace(gfx, safe(m), x, textY);
+            if (inView && mx >= x && mx < x + FACE && my >= faceTop && my < faceTop + FACE) {
+                faceTip = new FaceTip(config.displayName(m.id, m.name), x + FACE / 2, faceTop);
+                onFace = true;
+            }
+            x += FACE + FACE_GAP;
+        }
+        if (shown < members.size()) {
+            gfx.drawText(font, Text.literal("+" + (members.size() - shown)), x + 1, textY,
+                    SporeTheme.MUTED_COLOR, false);
+        }
+        // Pinned to the card rather than following the pointer; a face or button names itself instead.
+        if (elsewhere && !onFace && inView && mx >= left && mx < declineLeft && my >= top && my < bottom) {
+            faceTip = new FaceTip(Groups.address(invite.server()), (left + right) / 2, top);
+        }
     }
 
     /**
@@ -1105,14 +1118,25 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
 
     /** The same, leaving {@code below} pixels under a filled box for what follows; whether it filled. */
     private boolean drawCards(Body body, List<Group> groups, int scroll, Text empty, int below) {
+        return drawBox(body, groups, scroll, empty, below, this::drawRow);
+    }
+
+    /** Draws one card of a box's list at these edges. */
+    private interface CardDraw<T> {
+        void draw(Body body, T item, int left, int top, int right);
+    }
+
+    /** {@link #drawCards} for any list: the dark box the menu's lists sit in, a card to an item. */
+    private <T> boolean drawBox(Body body, List<T> items, int scroll, Text empty, int below,
+                                CardDraw<T> card) {
         // section() leaves the row a line and 10px below the heading's top; the box goes a line
         // and CARD_PADDING below it, CARD_PADDING being where the body's first text sits.
         int boxTop = body.y() - 10 + SporeTheme.CARD_PADDING;
         int boxLeft = body.x();
         int boxRight = body.right() - SporeTheme.CARD_PADDING;
-        int inner = Math.max(0, groups.size() * ROW_H + (groups.size() - 1) * ROW_GAP);
+        int inner = Math.max(0, items.size() * ROW_H + (items.size() - 1) * ROW_GAP);
         // An empty box that may not fill the view still needs the height of a row for its words.
-        if (groups.isEmpty() && empty != null) {
+        if (items.isEmpty() && empty != null) {
             inner = ROW_H;
         }
         int boxBottom = boxTop + 2 * CARDS_BOX_PAD + inner;
@@ -1127,14 +1151,14 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
         DrawContext gfx = body.graphics();
         SporeDraw.roundedPanel(gfx, boxLeft, boxTop, boxRight, boxBottom, SporeTheme.PANEL_RADIUS,
                 boxFill(), SporeTheme.CARD_BORDER);
-        if (groups.isEmpty() && empty != null) {
+        if (items.isEmpty() && empty != null) {
             var font = body.font();
             gfx.drawText(font, empty, (boxLeft + boxRight - font.getWidth(empty)) / 2, (boxTop + boxBottom) / 2 - 4,
                     SporeTheme.MUTED_COLOR, false);
         }
         int top = boxTop + CARDS_BOX_PAD;
-        for (Group g : groups) {
-            drawRow(body, g, boxLeft + CARDS_BOX_PAD, top, boxRight - CARDS_BOX_PAD);
+        for (T item : items) {
+            card.draw(body, item, boxLeft + CARDS_BOX_PAD, top, boxRight - CARDS_BOX_PAD);
             top += ROW_H + ROW_GAP;
         }
         if (scroll < 0 || below > 0) {
@@ -1237,7 +1261,7 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
     /** A face's name, pinned above it, over everything else. */
     @Override
     protected void drawTabOverlay(DrawContext graphics, Tab tab, int mouseX, int mouseY) {
-        if (tab == Tab.GROUPS && faceTip != null) {
+        if ((tab == Tab.GROUPS || tab == Tab.INVITES) && faceTip != null) {
             Tooltips.drawPointing(graphics, textRenderer, faceTip.name(), faceTip.x(), faceTip.top(), width);
         }
     }
@@ -1315,7 +1339,7 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
                 () -> toggleGroupMute(g));
         tipFor(body, muteLeft, top, RelayLang.text(muted ? "relay.groups.chat.unmute" : "relay.groups.chat.mute"));
         // Inviting, for whoever the group lets: a popup asking for the player's name.
-        if (owner || g.invites) {
+        if (owner || g.invites || g.isAdmin(Groups.self())) {
             int inviteLeft = muteLeft - 4 - SQUARE;
             drawIconButton(body, inviteLeft, top, INVITE, COG_SIZE, MenuControls.Tone.PLAIN, () -> openInvite(g));
             tipFor(body, inviteLeft, top, RelayLang.text("relay.groups.invite"));
@@ -1525,9 +1549,15 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
         List<MenuItem> items = new ArrayList<>();
         items.add(new MenuItem(RelayLang.text("relay.groups.menu.nickname"), () -> startNickname(g, m)));
         if (owner) {
+            boolean admin = g.isAdmin(id);
+            items.add(new MenuItem(RelayLang.text(admin ? "relay.groups.menu.remove_admin"
+                    : "relay.groups.menu.make_admin"), true, () -> Groups.setAdmin(g, id, !admin)));
             items.add(new MenuItem(RelayLang.text("relay.groups.menu.transfer"), true, () ->
                     confirm(RelayLang.text("relay.groups.transfer.confirm", m.name, g.name),
                             RelayLang.text("relay.groups.transfer"), () -> Groups.transfer(g, id))));
+        }
+        // An admin may remove members, though not the owner or another admin.
+        if (owner || g.isAdmin(Groups.self()) && !g.ownedBy(id) && !g.isAdmin(id)) {
             items.add(new MenuItem(RelayLang.text("relay.groups.menu.kick"), true, () ->
                     confirm(RelayLang.text("relay.groups.kick.confirm", m.name, g.name),
                             RelayLang.text("relay.groups.kick"), () -> Groups.kick(g, id))));
@@ -1640,14 +1670,6 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
 
     @Override
     protected boolean tabMouseScrolled(Tab tab, double mouseX, double mouseY, double deltaY) {
-        if (tab == Tab.INVITES) {
-            if (invitesArea != null && mouseX >= invitesArea[0] && mouseX < invitesArea[2]
-                    && mouseY >= invitesArea[1] && mouseY < invitesArea[3]) {
-                invitesScroll = Math.clamp(invitesScroll - (int) (deltaY * (ROW_H + ROW_GAP)), 0, invitesMax);
-                return true;
-            }
-            return false;
-        }
         if (tab != Tab.GROUPS) {
             return false;
         }

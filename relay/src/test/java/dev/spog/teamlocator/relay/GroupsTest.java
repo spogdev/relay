@@ -360,6 +360,58 @@ class GroupsTest {
                 "the owner still may");
     }
 
+    private static boolean isAdmin(JsonObject group, String name) {
+        return group.getAsJsonArray("admins").asList().stream()
+                .anyMatch(a -> a.getAsString().equals(uuidOf(name).toString()));
+    }
+
+    @Test
+    void anAdminMayKickAndAlwaysInviteButOnlyTheOwnerNamesOne() throws Exception {
+        start();
+        Client alice = connect("alice");
+        Client bob = connect("bob");
+        Client carol = connect("carol");
+        Client dave = connect("dave");
+        String id = groupOf(alice, bob);
+        alice.send("group-invite", "group", id, "player", uuidOf("carol"), "name", "carol");
+        assertNotNull(carol.await("group-invites", o -> !o.getAsJsonArray("invites").isEmpty()));
+        carol.send("group-answer", "group", id, "accept", true);
+        assertNotNull(alice.await("group-state", o -> hasMember(o.getAsJsonObject("group"), "carol")));
+
+        bob.send("group-admin", "group", id, "player", uuidOf("carol"), "admin", true);
+        bob.send("group-kick", "group", id, "player", uuidOf("carol"));
+        Thread.sleep(300);
+        assertFalse(isAdmin(alice.latestGroup(), "carol"), "a member can't name an admin");
+        assertTrue(hasMember(alice.latestGroup(), "carol"), "or kick");
+
+        alice.send("group-admin", "group", id, "player", uuidOf("bob"), "admin", true);
+        assertNotNull(bob.await("group-state", o -> isAdmin(o.getAsJsonObject("group"), "bob")));
+        alice.send("group-settings", "group", id, "invites", false);
+        assertNotNull(bob.await("group-state", o -> !o.getAsJsonObject("group").get("invites").getAsBoolean()));
+        bob.send("group-invite", "group", id, "player", uuidOf("dave"), "name", "dave");
+        assertNotNull(dave.await("group-invites", o -> !o.getAsJsonArray("invites").isEmpty()),
+                "an admin invites while only the owner may otherwise");
+
+        bob.send("group-kick", "group", id, "player", uuidOf("alice"));
+        alice.send("group-admin", "group", id, "player", uuidOf("carol"), "admin", true);
+        assertNotNull(bob.await("group-state", o -> isAdmin(o.getAsJsonObject("group"), "carol")));
+        bob.send("group-kick", "group", id, "player", uuidOf("carol"));
+        Thread.sleep(300);
+        assertTrue(hasMember(alice.latestGroup(), "alice"), "an admin can't kick the owner");
+        assertTrue(hasMember(alice.latestGroup(), "carol"), "or another admin");
+
+        alice.send("group-admin", "group", id, "player", uuidOf("carol"), "admin", false);
+        assertNotNull(bob.await("group-state", o -> hasMember(o.getAsJsonObject("group"), "carol")
+                && !isAdmin(o.getAsJsonObject("group"), "carol")));
+        bob.send("group-kick", "group", id, "player", uuidOf("carol"));
+        assertNotNull(carol.await("group-removed", o -> o.get("group").getAsString().equals(id)));
+
+        stop();
+        start();
+        Client again = connect("alice");
+        assertTrue(isAdmin(again.latestGroup(), "bob"), "admins survive a restart");
+    }
+
     @Test
     void theOwnerLeavingHandsItOnAndTheLastToLeaveEndsIt() throws Exception {
         start();

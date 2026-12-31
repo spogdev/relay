@@ -64,12 +64,16 @@ public final class MenuControls {
 
     /** Red text at the right of the current row that acts when clicked, underlined under the pointer. */
     static void drawDangerText(SporeConfigScreen<?>.Body body, Text label, Runnable onPress) {
+        drawDangerText(body, label, body.controlX(body.font().getWidth(label)), body.y(), onPress);
+    }
+
+    /** The same at {@code x}, for text whose top is {@code textY}. */
+    static void drawDangerText(SporeConfigScreen<?>.Body body, Text label, int x, int textY, Runnable onPress) {
         int width = body.font().getWidth(label);
-        int x = body.controlX(width);
-        int top = body.y() - 4;
+        int top = textY - 4;
         boolean hovered = SporeDraw.inside(body.mouseX(), body.mouseY(), x, top, width, SporeTheme.CONTROL_H);
         body.graphics().drawText(body.font(), hovered ? label.copy().styled(s -> s.withUnderline(true)) : label,
-                x, body.y(), RED, false);
+                x, textY, RED, false);
         body.addZone(new Zone(x, top, x + width, top + SporeTheme.CONTROL_H, clicking(onPress),
                 StandardCursors.POINTING_HAND));
     }

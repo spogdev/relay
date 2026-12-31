@@ -401,6 +401,8 @@ public final class RelayServer extends WebSocketServer {
             case "group-answer" -> groups.answer(session, group,
                     obj.has("accept") && obj.get("accept").getAsBoolean());
             case "group-kick" -> groups.kick(session, group, UUID.fromString(str(obj, "player")));
+            case "group-admin" -> groups.admin(session, group, UUID.fromString(str(obj, "player")),
+                    obj.has("admin") && obj.get("admin").getAsBoolean());
             case "group-transfer" -> groups.transfer(session, group, UUID.fromString(str(obj, "player")));
             case "group-leave" -> groups.leave(session, group);
             case "group-chat" -> groups.chat(session, group, sanitize(str(obj, "text"), MAX_CHAT_LENGTH),

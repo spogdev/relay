@@ -90,7 +90,7 @@ public class ConfigScreenGameTest implements FabricClientGameTest {
         context.runOnClient(client -> screen.openTabForTest(TeamLocatorConfigScreen.Tab.LOCATIONS));
         context.waitTicks(2);
         int[] bar = context.computeOnClient(client -> screen.maxDistanceBarForTest());
-        for (int[] pick : new int[][] {{2, 1}, {75, 6}, {148, 0}, {45, 4}}) {
+        for (int[] pick : new int[][] {{2, 1}, {49, 10}, {54, 15}, {146, 100}, {150, 0}, {16, 4}}) {
             context.getInput().setCursorPos((bar[0] + pick[0]) * linkScale, (bar[1] + 8) * linkScale);
             context.getInput().pressMouse(com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT);
             context.waitTicks(2);

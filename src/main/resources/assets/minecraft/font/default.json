@@ -1,0 +1,11 @@
+{
+  "providers": [
+    {
+      "type": "bitmap",
+      "file": "relay:font/external_link.png",
+      "height": 8,
+      "ascent": 7,
+      "chars": ["\ue7a1"]
+    }
+  ]
+}

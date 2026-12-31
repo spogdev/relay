@@ -20,6 +20,7 @@ import dev.spog.teamlocator.client.config.TeamConfig;
 import dev.spog.teamlocator.client.groups.Groups;
 import dev.spog.teamlocator.client.trust.TrustListPanel;
 import dev.spog.teamlocator.client.net.NameLookup;
+import dev.spog.teamlocator.client.net.RelayClient;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
 import net.minecraft.client.MinecraftClient;
@@ -59,10 +60,16 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
     private static final int LINK_GAP = 4;
     private List<LinkButton> links = List.of();
     private int[] maxDistanceBar;
+    private SporeButton done;
+    private int[][] generalButtons;
+    private static final int STATUS_GREEN = 0xFF55DD66;
+    private static final int STATUS_ORANGE = 0xFFFFA630;
+    private static final int STATUS_RED = 0xFFFF5555;
 
     /** Which page is showing. */
     public enum Tab implements SporeTab {
         GENERAL("relay.config.tab.general"),
+        LOCATIONS("relay.config.tab.locations"),
         CHAT("relay.config.tab.chat"),
         GROUPS("relay.config.tab.groups"),
         HUD("relay.config.tab.hud"),
@@ -216,7 +223,7 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
         register(primaryColorInput);
         register(secondaryColorInput);
         // Beside Done, which is the first of the library's buttons.
-        SporeButton done = children().stream().filter(SporeButton.class::isInstance).map(SporeButton.class::cast)
+        done = children().stream().filter(SporeButton.class::isInstance).map(SporeButton.class::cast)
                 .findFirst().orElseThrow();
         int step = LINK_GAP + LinkButton.SIZE;
         int left = done.getX() - 3 * step;
@@ -232,15 +239,37 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
         return true;
     }
 
-    /** What the pointer is on beside Done is named above it. */
+    /** The relay's status across from Done, and whatever the pointer is on beside it named above. */
     @Override
     protected void drawTabOverlay(DrawContext graphics, Tab tab, int mouseX, int mouseY) {
+        drawStatus(graphics);
         for (LinkButton link : links) {
             if (link.isHovered()) {
                 Tooltips.drawPointing(graphics, textRenderer, link.getMessage().getString(),
                         link.getX() + LinkButton.SIZE / 2, link.getY(), width);
             }
         }
+    }
+
+    /** A coloured dot and what it means, in the footer's left corner. */
+    private void drawStatus(DrawContext graphics) {
+        RelayClient.Status status = TeamLocatorClient.RELAY.status();
+        int colour = switch (status) {
+            case CONNECTED -> STATUS_GREEN;
+            case RECONNECTING -> STATUS_ORANGE;
+            case DISCONNECTED -> STATUS_RED;
+        };
+        String text = RelayLang.text("relay.config.status." + status.name().toLowerCase(Locale.ROOT)).getString();
+        if (status == RelayClient.Status.RECONNECTING) {
+            // One dot, two, three, none again: it is still at it.
+            text += ".".repeat((int) (System.currentTimeMillis() / 400 % 4));
+        }
+        // The panel is centred, so its left edge mirrors its right, which Done stands inside.
+        int x = width - (done.getX() + done.getWidth() + DONE_INSET) + DONE_INSET + 4;
+        int y = done.getY() + (DONE_HEIGHT - 6) / 2;
+        graphics.fill(x + 1, y, x + 5, y + 6, colour);
+        graphics.fill(x, y + 1, x + 6, y + 5, colour);
+        graphics.drawText(textRenderer, text, x + 11, y - 1, SporeTheme.TEXT_COLOR, false);
     }
 
     /** Where the link buttons are, as left and top, for the client gametest. */
@@ -261,22 +290,11 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
         setActiveTab(tab);
     }
 
-    @Override
-    protected Text footerButtonLabel() {
-        return RelayLang.text("relay.config.reset");
-    }
-
-    @Override
-    protected SporeButton.Style footerButtonStyle() {
-        return SporeButton.Style.DANGER;
-    }
-
     /**
      * Reset to Default, once confirmed: every setting goes back to its default and the trust lists
      * stay. The screen is rebuilt on the same tab, since its text boxes hold the old values.
      */
-    @Override
-    protected void onFooterButton() {
+    private void askToReset() {
         confirm(RelayLang.text(config.trustListEnabled()
                         ? "relay.config.reset.confirm" : "relay.config.reset.confirm_no_trust"),
                 RelayLang.text("relay.config.reset.confirm_button"), this::resetToDefault);
@@ -289,7 +307,7 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
 
     /** Presses Reset to Default, for the tests, which screenshot the question it asks. */
     public void askToResetForTest() {
-        onFooterButton();
+        askToReset();
     }
 
     /** What Reset to Default does once confirmed; public for the tests, which skip the question. */
@@ -308,6 +326,7 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
         banners.at("top");
         switch (tab) {
             case GENERAL -> drawGeneral(body);
+            case LOCATIONS -> drawLocations(body);
             case CHAT -> drawChat(body);
             case GROUPS -> drawGroups(body);
             case HUD -> drawHud(body);
@@ -526,7 +545,31 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
                 config.groupsButtonPosition, RelayLang.text("relay.config.groups_button_position.desc"));
     }
 
+    /** The buttons that act on the whole mod. */
     private void drawGeneral(Body body) {
+        Text reconnect = row("force_reconnect");
+        Text reset = row("reset");
+        int reconnectWidth = body.font().getWidth(reconnect) + 20;
+        int resetWidth = body.font().getWidth(reset) + 20;
+        int left = body.x();
+        int resetLeft = left + reconnectWidth + 6;
+        int top = body.y();
+        generalButtons = new int[][] {{left, top}, {resetLeft, top}};
+        MenuControls.drawButton(body, left, top, reconnectWidth, reconnect, MenuControls.Tone.PLAIN,
+                TeamLocatorClient.RELAY::reconnect);
+        MenuControls.drawButton(body, resetLeft, top, resetWidth, reset, MenuControls.Tone.DANGER,
+                this::askToReset);
+        body.tooltipFor(left, top, left + reconnectWidth, top + SporeTheme.CONTROL_H,
+                RelayLang.text("relay.config.force_reconnect.desc"));
+        body.advance(SporeTheme.ROW_HEIGHT + 2);
+    }
+
+    /** Where Force Reconnection and Reset to Default were last drawn; for the client gametest. */
+    public int[][] generalButtonsForTest() {
+        return generalButtons;
+    }
+
+    private void drawLocations(Body body) {
         body.section(row("section.sharing"));
         body.toggle(row("share_location"), config.globalShareEnabled,
                 RelayLang.text("relay.config.share_location.desc"), on -> {

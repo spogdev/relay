@@ -70,6 +70,9 @@ public final class RelayServer extends WebSocketServer {
     /** Who may connect and which ping colours an admin forced; open until a dashboard is linked. */
     private volatile Dashboard dashboard = Dashboard.OPEN;
 
+    /** Who has paid to choose their own ping colour; nobody until {@link #storeSupportersIn}. */
+    private volatile Supporters supporters = new Supporters(null);
+
     /** The trust list switch and banners v6+ clients get; the defaults until a file is named. */
     private volatile ClientConfigFile clientConfig = new ClientConfigFile(null);
     private ScheduledExecutorService clientConfigPoll;
@@ -100,6 +103,34 @@ public final class RelayServer extends WebSocketServer {
     void storeGroupsIn(java.nio.file.Path file) {
         groups = new Groups(file, groupsOut,
                 new ChatLog(file.resolveSibling("chats"), chatArchive, CHAT_KEPT));
+    }
+
+    /** Keep who has paid in {@code file}, loading it if it is there. Returns the record to add to. */
+    Supporters storeSupportersIn(java.nio.file.Path file) {
+        supporters = new Supporters(file);
+        return supporters;
+    }
+
+    /** The least a payment must be to unlock anything, as the settings screen is told. */
+    int supportMinimumPence() {
+        return clientConfig.current().supportMinimumPence;
+    }
+
+    /** Tells a connected player what they may now do, after a payment or a refund. */
+    void supporterChanged(UUID player) {
+        Session s = registry.byUuid(player);
+        if (s != null && s.protocolVersion() >= Messages.CLIENT_CONFIG_VERSION) {
+            registry.send(s, new Messages.Supporter(supporters.has(player)));
+        }
+    }
+
+    /**
+     * The colour that replaces the palette check for this player: an administrator's, or else the
+     * one they ask for if they have paid to choose it. Null leaves them to their palette.
+     */
+    String forcedColor(UUID player, String requested) {
+        String forced = dashboard.pingColor(player);
+        return forced != null ? forced : supporters.has(player) ? requested : null;
     }
 
     /** Archive old group chat here from now on. Call before {@link #storeGroupsIn}. */
@@ -322,8 +353,9 @@ public final class RelayServer extends WebSocketServer {
                 String scope = pendingScopes.remove(session);
                 session.authenticate(verified, scope != null ? scope : "unknown");
                 registry.register(session);
+                boolean current = session.protocolVersion() >= Messages.CLIENT_CONFIG_VERSION;
                 registry.send(session, new Messages.AuthOk(verified.toString(),
-                        session.protocolVersion() >= Messages.CLIENT_CONFIG_VERSION ? clientConfig.current() : null));
+                        current ? clientConfig.current() : null, current && supporters.has(verified)));
                 // Populate the newcomer's HUD immediately with anyone already sharing with them.
                 router.sendInitialSnapshot(session);
                 // Their groups' other members see them come online. Their own copy of their
@@ -385,7 +417,7 @@ public final class RelayServer extends WebSocketServer {
                 }
                 if (obj.has("color")) {
                     groups.colorOf(session.uuid(), RelayRouter.resolvePingColor(session.uuid(), str(obj, "color"),
-                            dashboard.pingColor(session.uuid())));
+                            forcedColor(session.uuid(), str(obj, "color"))));
                 }
                 groups.sync(session, known);
             }
@@ -406,7 +438,8 @@ public final class RelayServer extends WebSocketServer {
             case "group-transfer" -> groups.transfer(session, group, UUID.fromString(str(obj, "player")));
             case "group-leave" -> groups.leave(session, group);
             case "group-chat" -> groups.chat(session, group, sanitize(str(obj, "text"), MAX_CHAT_LENGTH),
-                    RelayRouter.resolvePingColor(session.uuid(), str(obj, "color"), dashboard.pingColor(session.uuid())),
+                    RelayRouter.resolvePingColor(session.uuid(), str(obj, "color"),
+                            forcedColor(session.uuid(), str(obj, "color"))),
                     obj.has("echo") && obj.get("echo").getAsBoolean());
             case "group-history" -> groups.history(session, group,
                     obj.has("before") && obj.get("before").isJsonPrimitive() ? obj.get("before").getAsLong() : null);
@@ -437,7 +470,7 @@ public final class RelayServer extends WebSocketServer {
         String requested = obj.has("color") ? obj.get("color").getAsString() : null;
         String kind = Messages.pingKind(obj.has("kind") ? obj.get("kind").getAsString() : null);
         router.broadcastMapPing(session, x, y, z, dimension, requested,
-                dashboard.pingColor(session.uuid()), kind);
+                forcedColor(session.uuid(), requested), kind);
     }
 
     /** Longest chat message the relay will relay; longer ones are truncated rather than rejected. */
@@ -546,9 +579,9 @@ public final class RelayServer extends WebSocketServer {
         // validation a ping does, so a client cannot claim a colour outside its own palette, and an
         // administrator's override still wins.
         if (obj.has("pingColor") && !obj.get("pingColor").isJsonNull()) {
-            session.pingColor = RelayRouter.resolvePingColor(session.uuid(),
-                    obj.get("pingColor").getAsString(),
-                    dashboard.pingColor(session.uuid()));
+            String requested = obj.get("pingColor").getAsString();
+            session.pingColor = RelayRouter.resolvePingColor(session.uuid(), requested,
+                    forcedColor(session.uuid(), requested));
         }
         session.hasPosition = true;
         router.broadcastPosition(session);

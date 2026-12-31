@@ -5,7 +5,6 @@ import dev.spog.teamlocator.client.PingKind;
 import dev.spog.teamlocator.client.PingPalette;
 import dev.spog.teamlocator.client.PingWheel;
 import dev.spog.teamlocator.client.RelayLang;
-import dev.spog.teamlocator.client.TeamLocatorClient;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElement;
@@ -51,8 +50,7 @@ public final class PingWheelRenderer implements HudElement {
         int cy = graphics.guiHeight() / 2;
         PingKind selected = wheel.selected();
         PingKind[] kinds = PingKind.values();
-        int tint = PingPalette.argb(PingPalette.forPlayer(mc.getUser().getProfileId(),
-                TeamLocatorClient.CONFIG.pingColorIndex));
+        int tint = PingPalette.argb(PingPalette.own(mc.getUser().getProfileId()));
 
         disc(graphics, cx, cy, RADIUS, BACKGROUND);
         // Each slice, a row of pixels at a time: the runs of a row that fall in the same slice.

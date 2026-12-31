@@ -282,10 +282,23 @@ public final class Messages {
         public String uuid;
         /** For v6+ clients; left out for older ones. */
         public ClientConfig config;
+        /** Whether this player has paid to choose any ping colour. */
+        public boolean customColor;
 
-        public AuthOk(String uuid, ClientConfig config) {
+        public AuthOk(String uuid, ClientConfig config, boolean customColor) {
             this.uuid = uuid;
             this.config = config;
+            this.customColor = customColor;
+        }
+    }
+
+    /** Sent to a v6+ client when what it has paid for changes while it is connected. */
+    public static final class Supporter {
+        public String type = "supporter";
+        public boolean customColor;
+
+        public Supporter(boolean customColor) {
+            this.customColor = customColor;
         }
     }
 
@@ -295,6 +308,10 @@ public final class Messages {
         /** False takes trust lists out of v6+ clients altogether. Older clients keep theirs. */
         public boolean trustList = true;
         public List<Banner> banners = new ArrayList<>();
+        /** The Stripe payment link for a custom ping colour; blank offers none. */
+        public String supportLink = "";
+        /** The least that unlocks it, in pence. */
+        public int supportMinimumPence = 500;
     }
 
     /** A message shown in the client's settings screen. */

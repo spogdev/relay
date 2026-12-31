@@ -87,6 +87,13 @@ public class TeamConfig extends TrustConfig {
      * what the relay independently computes when validating a ping.
      */
     public int pingColorIndex = 0;
+    /** The {@code #rrggbb} a supporter has picked, used while {@link #pingColorIndex} points at it. */
+    public String pingCustomColor = "#ffffff";
+
+    /** {@code value} as lowercase {@code #rrggbb}, or null if it is not one. */
+    public static String normalizeColor(String value) {
+        return value != null && value.matches("#[0-9a-fA-F]{6}") ? value.toLowerCase(java.util.Locale.ROOT) : null;
+    }
     /**
      * How long a location ping stays on screen, in seconds. A viewer-side setting: it governs how
      * long <em>this</em> player sees pings, both teammates' and their own, so two people can watch
@@ -683,7 +690,8 @@ public class TeamConfig extends TrustConfig {
         if (hudDurabilityDisplay == null) hudDurabilityDisplay = DurabilityDisplay.BAR;
         if (!isValidHex(hudPrimaryColor)) hudPrimaryColor = "#FFFFFF";
         if (!isValidHex(hudSecondaryColor)) hudSecondaryColor = "#AAAAAA";
-        if (pingColorIndex < 0 || pingColorIndex >= 5) pingColorIndex = 0;
+        if (pingColorIndex < 0 || pingColorIndex > 5) pingColorIndex = 0;
+        if (pingCustomColor == null) pingCustomColor = "#ffffff";
         // Clamp rather than reset: a hand-edited size outside the slider's range is still an
         // expressed preference for "small" or "large", so honour the nearest legal value.
         if (playerMarkerSize < MARKER_SIZE_MIN) playerMarkerSize = MARKER_SIZE_MIN;

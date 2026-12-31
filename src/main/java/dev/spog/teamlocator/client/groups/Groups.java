@@ -347,7 +347,7 @@ public final class Groups {
             return false;
         }
         UUID self = self();
-        String color = self != null ? PingPalette.forPlayer(self, TeamLocatorClient.CONFIG.pingColorIndex) : null;
+        String color = self != null ? PingPalette.own(self) : null;
         // Echoed back rather than added here, so it shows with the colour and place in the
         // history the relay gave it -- an admin's colour, say -- and reads the same on reopening.
         send("group-chat", "group", g.id, "text", text, "color", color, "echo", true);
@@ -487,7 +487,7 @@ public final class Groups {
         UUID self = self();
         if (self != null) {
             // So lines about us are in our colour even when we are at the menu, sending no positions.
-            o.addProperty("color", PingPalette.forPlayer(self, TeamLocatorClient.CONFIG.pingColorIndex));
+            o.addProperty("color", PingPalette.own(self));
         }
         o.add("known", known);
         TeamLocatorClient.RELAY.sendRaw(o);

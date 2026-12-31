@@ -1,5 +1,6 @@
 package dev.spog.teamlocator.client;
 
+import dev.spog.teamlocator.client.config.TeamConfig;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
 
@@ -26,6 +27,8 @@ public final class PingPalette {
     public static final int COUNT = 5;
 
     private static final int CHARS_PER_COLOUR = 6;
+    /** The index, past the five, of the colour a supporter picks for themselves. */
+    public static final int CUSTOM = COUNT;
 
     private PingPalette() {
     }
@@ -45,6 +48,21 @@ public final class PingPalette {
     public static String forPlayer(UUID player, int index) {
         List<String> colours = forPlayer(player);
         return colours.get(index < 0 || index >= colours.size() ? 0 : index);
+    }
+
+    /**
+     * The colour this player has chosen: their own {@code #rrggbb} while the relay says they have
+     * unlocked it, and otherwise one of their five.
+     */
+    public static String own(UUID self) {
+        TeamConfig config = TeamLocatorClient.CONFIG;
+        if (config.pingColorIndex == CUSTOM && TeamLocatorClient.RELAY.hasCustomColor()) {
+            String custom = TeamConfig.normalizeColor(config.pingCustomColor);
+            if (custom != null) {
+                return custom;
+            }
+        }
+        return forPlayer(self, config.pingColorIndex);
     }
 
     /** {@code #rrggbb} to opaque ARGB, or white if the value is malformed. */

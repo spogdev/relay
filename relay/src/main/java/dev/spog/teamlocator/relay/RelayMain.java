@@ -57,6 +57,14 @@ public final class RelayMain {
         }
         server.storeGroupsIn(dataDir.resolve("groups.bin"));
         server.useClientConfig(dataDir.resolve("client-config.json"));
+        Supporters supporters = server.storeSupportersIn(dataDir.resolve("supporters.json"));
+        String stripeSecret = System.getenv("RELAY_STRIPE_WEBHOOK_SECRET");
+        if (stripeSecret != null && !stripeSecret.isBlank()) {
+            int stripePort = Integer.parseInt(System.getenv().getOrDefault("RELAY_STRIPE_PORT", "8096"));
+            // This machine only, whatever the relay itself listens on: the proxy is the way in.
+            new StripeWebhook(new InetSocketAddress("127.0.0.1", stripePort), stripeSecret.trim(), supporters,
+                    server::supportMinimumPence, server::supporterChanged).start();
+        }
         if (dashboardSecret == null || dashboardSecret.isBlank()) {
             LOG.warn("No dashboard secret set: the relay is open to everyone and has no moderation. "
                     + "Set RELAY_DASHBOARD_SECRET to the relay project's secret from the dashboard.");

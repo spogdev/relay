@@ -112,6 +112,8 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
     private final SporeTextBox chatPrefixInput;
     private final SporeTextBox primaryColorInput;
     private final SporeTextBox secondaryColorInput;
+    private final SporeTextBox pingCustomInput;
+    private int[] unlockRow;
 
     public TeamLocatorConfigScreen(Screen parent, TeamConfig config) {
         super(parent, Component.literal("Relay"), tabs(config), Tab.LOCATIONS);
@@ -178,6 +180,11 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
 
         trust = new TrustListPanel(config, this::setFocused);
 
+        pingCustomInput = colorBox(font, config.pingCustomColor,
+                "relay.config.ping_custom_color", value -> {
+                    config.pingCustomColor = value;
+                    config.save();
+                });
         primaryColorInput = colorBox(font, config.hudPrimaryColor,
                 "relay.config.hud_primary_color", value -> {
                     config.hudPrimaryColor = value;
@@ -221,6 +228,7 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
         register(trust.nameInput());
         register(primaryColorInput);
         register(secondaryColorInput);
+        register(pingCustomInput);
         // Beside Done, which is the first of the library's buttons.
         done = children().stream().filter(SporeButton.class::isInstance).map(SporeButton.class::cast)
                 .findFirst().orElseThrow();
@@ -353,6 +361,27 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
 
     // ------------------------------------------------------------- Pings
 
+    /** The way to pay for a custom colour: there while the relay takes payments and none was made. */
+    private void drawUnlockRow(Body body) {
+        unlockRow = null;
+        RelaySettings relay = config.relaySettings;
+        if (relay == null || relay.supportLink == null || relay.supportLink.isBlank()
+                || TeamLocatorClient.RELAY.hasCustomColor()) {
+            return;
+        }
+        Component title = row("ping_unlock");
+        unlockRow = new int[] {body.controlX(), body.y() - 4};
+        body.button(title, RelayLang.text("relay.config.ping_unlock.button"),
+                RelayLang.text("relay.config.ping_unlock.desc", relay.supportMinimum()),
+                70, () -> true, () -> LinkButton.opener.accept(
+                        relay.supportLinkFor(Minecraft.getInstance().getUser().getProfileId())));
+    }
+
+    /** Where the unlock button was last drawn, or null if it was not; for the client gametest. */
+    public int[] unlockButtonForTest() {
+        return unlockRow;
+    }
+
     private void drawPings(Body body) {
         body.section(row("section.general"));
         body.toggle(row("show_pings"), config.showPings, null, on -> {
@@ -381,18 +410,28 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
                     config.save();
                 });
 
-        // Ping colour: the five the account's UUID produces. The colours have no names, so each
+        // Ping colour: the five the account's UUID produces, and a sixth of their own for a
+        // player who has paid for it. The colours have no names, so each
         // row is its own hex value and the swatch beside the control shows the current pick --
         // the old "2 / 5" told you nothing about what you were choosing.
         List<String> palette = pingPalette();
         if (!palette.isEmpty()) {
-            int selected = Math.floorMod(config.pingColorIndex, palette.size());
+            boolean unlocked = TeamLocatorClient.RELAY.hasCustomColor();
+            int selected = unlocked && config.pingColorIndex == PingPalette.CUSTOM ? PingPalette.CUSTOM
+                    : config.pingColorIndex < palette.size() ? Math.max(0, config.pingColorIndex) : 0;
             // Each row is its own hex value, written in the colour it names, so the list shows the
             // colours themselves rather than five codes to decode.
             List<SporeDropdown.Entry<Integer>> colors = new java.util.ArrayList<>();
             for (int i = 0; i < palette.size(); i++) {
                 colors.add(new SporeDropdown.Entry<>(i, palette.get(i))
                         .withColor(PingPalette.argb(palette.get(i))));
+            }
+            String chosen = selected == PingPalette.CUSTOM
+                    ? PingPalette.own(Minecraft.getInstance().getUser().getProfileId()) : palette.get(selected);
+            if (unlocked) {
+                colors.add(new SporeDropdown.Entry<>(PingPalette.CUSTOM,
+                        RelayLang.text("relay.config.ping_color.custom").getString())
+                        .withColor(PingPalette.argb(config.pingCustomColor)));
             }
             pingColor.setEntries(colors);
             body.dropdown(row("ping_color"), pingColor, selected,
@@ -407,8 +446,12 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
                     0xFFFFFFFF);
             body.graphics().fill(swatchX + 1, swatchY + 1, swatchX + 19,
                     swatchY + SporeTheme.CONTROL_H - 1,
-                    PingPalette.argb(palette.get(selected)));
+                    PingPalette.argb(chosen));
+            if (selected == PingPalette.CUSTOM) {
+                drawColorRow(body, "relay.config.ping_custom_color", pingCustomInput, PingPalette.argb(chosen));
+            }
         }
+        drawUnlockRow(body);
 
         body.section(row("section.ping_wheel"));
         body.toggle(row("ping_wheel_enabled"), config.pingWheelEnabled,

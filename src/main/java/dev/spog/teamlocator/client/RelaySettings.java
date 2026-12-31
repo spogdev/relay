@@ -9,8 +9,12 @@ import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
 import net.minecraft.client.Minecraft;
 
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
+import java.util.UUID;
 
 /**
  * What the relay says about this mod's settings screen: whether trust lists still exist, and the
@@ -25,6 +29,9 @@ public final class RelaySettings {
 
     public boolean trustList = true;
     public List<Banner> banners = new ArrayList<>();
+    /** Where to pay for a custom ping colour, or blank for nowhere. */
+    public String supportLink = "";
+    public int supportMinimumPence;
 
     /** A message in the settings screen: which tab, and what it goes above. */
     public static final class Banner {
@@ -74,6 +81,32 @@ public final class RelaySettings {
             }
         }
         banners = kept;
+        // Opened in the player's browser, so only a web address that says who it is.
+        supportLink = isHttps(supportLink) ? supportLink.trim() : "";
+    }
+
+    private static boolean isHttps(String link) {
+        if (link == null || link.length() > MAX_TEXT) {
+            return false;
+        }
+        try {
+            URI uri = new URI(link.trim());
+            return "https".equals(uri.getScheme()) && uri.getHost() != null;
+        } catch (URISyntaxException e) {
+            return false;
+        }
+    }
+
+    /** The payment link with this player named on it, so the relay knows whom a payment unlocks. */
+    public URI supportLinkFor(UUID player) {
+        String link = supportLink.trim();
+        return URI.create(link + (link.contains("?") ? "&" : "?") + "client_reference_id=" + player);
+    }
+
+    /** The least that unlocks it, as it is written: "£5", "£2.50". */
+    public String supportMinimum() {
+        return supportMinimumPence % 100 == 0 ? "£" + supportMinimumPence / 100
+                : String.format(Locale.ROOT, "£%.2f", supportMinimumPence / 100.0);
     }
 
     /**

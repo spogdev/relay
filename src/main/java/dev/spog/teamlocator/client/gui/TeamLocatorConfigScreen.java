@@ -772,31 +772,27 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
     }
 
     /** HUD scale, which runs 0.5..2.0 rather than over a list of steps. */
-    /**
-     * The furthest a marker is shown: a step for each thousand blocks, and past the last of them,
-     * at the slider's right end, no limit.
-     */
+    /** The furthest a marker is shown, in steps of thousands of blocks, ending in no limit. */
     private void drawMaxDistanceRow(Body body, boolean usable, Component note) {
         Component title = row("player_marker_max");
         body.hoverControlRow();
         body.graphics().text(body.font(), title, body.x(), body.controlLabelY(),
                 usable ? SporeTheme.LABEL_COLOR : SporeTheme.MUTED_COLOR, false);
 
-        int steps = TeamConfig.MARKER_MAX_THOUSANDS;
+        int[] steps = TeamConfig.MARKER_MAX_STEPS;
         int thousands = config.playerMarkerMaxThousands;
-        int step = thousands == 0 ? steps : thousands - 1;
+        double fraction = (double) SporeSlider.nearestStep(steps, thousands) / (steps.length - 1);
         int barX = body.controlX();
         int top = body.y() - 4;
         maxDistanceBar = new int[] {barX, top};
         SporeSlider.bar(body.graphics(), body.font(), barX, top, SporeTheme.CONTROL_W,
-                usable ? (double) step / steps : 0.0,
+                usable ? fraction : 0.0,
                 thousands == 0 ? RelayLang.text("relay.config.player_marker_max.unlimited").getString()
                         : thousands + "km",
                 usable, usable ? body.mouseX() : -1, body.mouseY());
         if (usable) {
             body.addSliderZone(barX, top, SporeTheme.CONTROL_W, px -> {
-                int picked = SporeSlider.pickRange(px, barX, SporeTheme.CONTROL_W, 0, steps);
-                config.playerMarkerMaxThousands = picked == steps ? 0 : picked + 1;
+                config.playerMarkerMaxThousands = SporeSlider.pick(px, barX, SporeTheme.CONTROL_W, steps);
                 config.save();
             });
         }

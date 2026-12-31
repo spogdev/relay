@@ -3,7 +3,7 @@
   "id": "relay",
   "version": "${version}",
   "name": "Relay",
-  "description": "A team communications mod easily allowing teams to locate each other and view other stats about their team in combat.",
+  "description": "A team view mod easily allowing teams to locate one another, share information, create pings and chat privately",
   "authors": [
     "Spog"
   ],

@@ -31,7 +31,6 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.multiplayer.PlayerInfo;
 import net.minecraft.client.resources.DefaultPlayerSkin;
 import net.minecraft.world.entity.player.PlayerSkin;
-import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 
 import java.util.List;
@@ -712,7 +711,8 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
                     config.save();
                 });
 
-        armorDisplay.setEnumEntries(TeamConfig.ArmorDisplay.values(),
+        armorDisplay.setEnumEntries(new TeamConfig.ArmorDisplay[] {TeamConfig.ArmorDisplay.ALL,
+                        TeamConfig.ArmorDisplay.OFF, TeamConfig.ArmorDisplay.LOWEST},
                 value -> armorDisplayLabel(value).getString());
         body.dropdown(row("hud_show_armor"), armorDisplay,
                 config.hudArmorDisplay, null);
@@ -903,17 +903,12 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
         return RelayLang.text(key);
     }
 
-    /**
-     * On/Off reuse vanilla's own components rather than mod-local copies, so a
-     * resource pack that restyles {@code options.on}/{@code options.off}
-     * restyles these too. Only LOWEST, which vanilla has no word for, is ours.
-     */
     private Component armorDisplayLabel(TeamConfig.ArmorDisplay display) {
-        return switch (display) {
-            case OFF -> CommonComponents.OPTION_OFF;
-            case LOWEST -> RelayLang.text("relay.config.hud_show_armor.lowest");
-            default -> CommonComponents.OPTION_ON;
-        };
+        return RelayLang.text("relay.config.hud_show_armor." + switch (display) {
+            case ALL -> "enabled";
+            case OFF -> "disabled";
+            case LOWEST -> "lowest";
+        });
     }
 
     private Component durabilityDisplayLabel(TeamConfig.DurabilityDisplay display) {

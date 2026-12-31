@@ -6,6 +6,8 @@
   "relay.config.share_health.desc": "If relay should share your health with your groups",
   "relay.config.hud_show_coords": "Show Coords",
   "relay.config.hud_show_armor": "Show Armor",
+  "relay.config.hud_show_armor.enabled": "Enabled",
+  "relay.config.hud_show_armor.disabled": "Disabled",
   "relay.config.hud_show_armor.lowest": "Lowest",
   "relay.config.hud_show_health": "Show Health",
   "relay.config.hud_durability": "Durability",

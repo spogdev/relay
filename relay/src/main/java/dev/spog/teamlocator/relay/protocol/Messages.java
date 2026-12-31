@@ -643,6 +643,8 @@ public final class Messages {
         public List<GroupMember> members;
         /** Players invited and not yet answered. */
         public List<GroupMember> invited;
+        /** The UUIDs of members the owner made admins: they may kick members, and always invite. */
+        public List<String> admins;
     }
 
     public static final class GroupMember {

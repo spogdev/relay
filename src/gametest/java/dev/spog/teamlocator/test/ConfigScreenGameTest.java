@@ -92,6 +92,32 @@ public class ConfigScreenGameTest implements FabricClientGameTest {
             throw new AssertionError("the link buttons open Discord, Modrinth then Ko-fi, got " + opened);
         }
 
+        // Maximum Distance: thousands of blocks along the slider, no limit at its right end.
+        context.runOnClient(client -> screen.openTabForTest(TeamLocatorConfigScreen.Tab.GENERAL));
+        context.waitTicks(2);
+        int[] bar = context.computeOnClient(client -> screen.maxDistanceBarForTest());
+        for (int[] pick : new int[][] {{2, 1}, {75, 6}, {148, 0}, {45, 4}}) {
+            context.getInput().setCursorPos((bar[0] + pick[0]) * linkScale, (bar[1] + 8) * linkScale);
+            context.getInput().pressMouse(com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT);
+            context.waitTicks(2);
+            int got = context.computeOnClient(client -> TeamLocatorClient.CONFIG.playerMarkerMaxThousands);
+            if (got != pick[1]) {
+                throw new AssertionError("a click " + pick[0] + " along picks " + pick[1] + "k, got " + got);
+            }
+        }
+        context.takeScreenshot("relay-distance");
+        context.runOnClient(client -> {
+            var alpha = (java.util.function.DoubleToIntFunction)
+                    dev.spog.teamlocator.client.render.TeammateIconRenderer::fadeAlphaForTest;
+            if (alpha.applyAsInt(3999) != 255 || alpha.applyAsInt(4001) != 0 || alpha.applyAsInt(5) != 0) {
+                throw new AssertionError("markers show between the minimum and the maximum only");
+            }
+            TeamLocatorClient.CONFIG.playerMarkerMaxThousands = 0;
+            if (alpha.applyAsInt(50000) != 255) {
+                throw new AssertionError("no maximum shows a marker at any distance");
+            }
+        });
+
         // With motion back on, a tab change is caught mid-slide, then settled.
         context.runOnClient(client -> {
             dev.spog.spore.ui.screen.Glide.enabled = true;

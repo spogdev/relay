@@ -56,6 +56,8 @@ public class GroupsGameTest implements FabricClientGameTest {
 
     @Override
     public void runTest(ClientGameTestContext context) {
+        // Screens are looked at straight after acting on them, so nothing glides.
+        dev.spog.spore.ui.screen.Glide.enabled = false;
         if (!Selected.run(GroupsGameTest.class)) {
             return;
         }

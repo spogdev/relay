@@ -22,6 +22,7 @@
   "relay.config.status.connected": "Connected",
   "relay.config.status.reconnecting": "Reconnecting",
   "relay.config.status.disconnected": "Disconnected",
+  "relay.config.status.banned": "Banned",
   "relay.config.tab.integrations": "Integrations",
   "relay.config.column.alerts": "Mute",
   "relay.hud.other_server": "Other server",

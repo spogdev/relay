@@ -348,7 +348,13 @@ public class TeamConfig extends TrustConfig {
      * no limit.
      */
     public int playerMarkerMaxThousands = 0;
-    public static final int MARKER_MAX_THOUSANDS = 10;
+    public static final int MARKER_MAX_THOUSANDS = 100;
+    /** What the slider offers, left to right: each thousand to 10, each five to 100, then no limit. */
+    public static final int[] MARKER_MAX_STEPS = java.util.stream.IntStream.concat(
+            java.util.stream.IntStream.concat(
+                    java.util.stream.IntStream.rangeClosed(1, 10),
+                    java.util.stream.IntStream.iterate(15, k -> k <= MARKER_MAX_THOUSANDS, k -> k + 5)),
+            java.util.stream.IntStream.of(0)).toArray();
 
     /**
      * Show how far away a teammate is, in blocks, beside their marker while it is hovered. On by

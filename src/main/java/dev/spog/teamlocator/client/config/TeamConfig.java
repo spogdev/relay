@@ -198,7 +198,7 @@ public class TeamConfig extends TrustConfig {
 
     /** Whether the multiplayer screen has a Groups button at all. */
     public boolean groupsButton = true;
-    public ButtonCorner groupsButtonPosition = ButtonCorner.TOP_RIGHT;
+    public ButtonCorner groupsButtonPosition = ButtonCorner.BOTTOM_RIGHT;
     /**
      * Minimum gap between pings accepted from any <em>one</em> player, in seconds; 0 is no limit.
      * Per-sender rather than global, so one teammate spamming pings cannot stop everyone else's from
@@ -655,7 +655,7 @@ public class TeamConfig extends TrustConfig {
         if (chatForwarding == null) chatForwarding = ChatForwarding.ENABLED;
         if (knownServers == null) knownServers = new HashSet<>();
         if (serverAddresses == null) serverAddresses = new java.util.HashMap<>();
-        if (groupsButtonPosition == null) groupsButtonPosition = ButtonCorner.TOP_RIGHT;
+        if (groupsButtonPosition == null) groupsButtonPosition = ButtonCorner.BOTTOM_RIGHT;
         if (hudScale < 0.5 || hudScale > 2.0) hudScale = 1.0;
         if (hudAlign == null) hudAlign = HudAlign.LEFT;
         // Carry the pre-enum boolean over once, then drop it so it never overrides the enum again.

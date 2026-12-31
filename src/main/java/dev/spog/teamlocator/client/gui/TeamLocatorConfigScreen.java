@@ -251,13 +251,13 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
         }
     }
 
-    /** A coloured dot and what it means, in the footer's left corner. */
+    /** A coloured dot, or a cross for a ban, and what it means, in the footer's left corner. */
     private void drawStatus(DrawContext graphics) {
         RelayClient.Status status = TeamLocatorClient.RELAY.status();
         int colour = switch (status) {
             case CONNECTED -> STATUS_GREEN;
             case RECONNECTING -> STATUS_ORANGE;
-            case DISCONNECTED -> STATUS_RED;
+            case DISCONNECTED, BANNED -> STATUS_RED;
         };
         String text = RelayLang.text("relay.config.status." + status.name().toLowerCase(Locale.ROOT)).getString();
         if (status == RelayClient.Status.RECONNECTING) {
@@ -267,8 +267,16 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
         // The panel is centred, so its left edge mirrors its right, which Done stands inside.
         int x = width - (done.getX() + done.getWidth() + DONE_INSET) + DONE_INSET + 4;
         int y = done.getY() + (DONE_HEIGHT - 6) / 2;
-        graphics.fill(x + 1, y, x + 5, y + 6, colour);
-        graphics.fill(x, y + 1, x + 6, y + 5, colour);
+        if (status == RelayClient.Status.BANNED) {
+            // A heavy cross, two pixels a stroke.
+            for (int i = 0; i < 7; i++) {
+                graphics.fill(x - 1 + i, y + i, x + 1 + i, y + i + 1, colour);
+                graphics.fill(x + 5 - i, y + i, x + 7 - i, y + i + 1, colour);
+            }
+        } else {
+            graphics.fill(x + 1, y, x + 5, y + 6, colour);
+            graphics.fill(x, y + 1, x + 6, y + 5, colour);
+        }
         graphics.drawText(textRenderer, text, x + 11, y - 1, SporeTheme.TEXT_COLOR, false);
     }
 

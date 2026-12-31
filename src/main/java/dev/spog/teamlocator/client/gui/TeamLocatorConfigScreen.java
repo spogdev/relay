@@ -889,7 +889,7 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
                     config.hudShowCoords = on;
                     config.save();
                 });
-        body.toggle(row("hud_shorten_coords"), config.hudShortenCoords,
+        body.toggle(row("hud_shorten_coords"), config.hudShortenCoords, config.hudShowCoords,
                 RelayLang.text("relay.config.hud_shorten_coords.desc"), on -> {
                     config.hudShortenCoords = on;
                     config.save();

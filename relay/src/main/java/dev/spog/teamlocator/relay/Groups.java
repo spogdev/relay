@@ -7,6 +7,7 @@ import org.slf4j.LoggerFactory;
 import java.io.BufferedInputStream;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
+import java.io.EOFException;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -16,6 +17,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -47,6 +49,11 @@ final class Groups {
     /** The file's first four bytes, and the layout version after them. */
     private static final int MAGIC = 0x52475250; // "RGRP"
     private static final int FORMAT = 1;
+    /**
+     * Marks the admins written after the groups. Kept out of the groups' own layout, so a relay from
+     * before there were admins still reads the file, losing only them.
+     */
+    private static final int ADMINS_MAGIC = 0x52414431; // "RAD1"
 
     static final int MAX_NAME = 24;
     static final int MAX_LABEL = 48;
@@ -75,6 +82,8 @@ final class Groups {
         final LinkedHashMap<UUID, String> members = new LinkedHashMap<>();
         /** Players invited and not yet answered, with the name the owner gave. */
         final LinkedHashMap<UUID, String> invites = new LinkedHashMap<>();
+        /** Members the owner lets kick other members, and invite while only the owner may otherwise. */
+        final LinkedHashSet<UUID> admins = new LinkedHashSet<>();
 
         Group(long id, String name, String server, String label) {
             this.id = id;
@@ -187,14 +196,14 @@ final class Groups {
         changed(g);
     }
 
-    /** The owner invites, or any member while the group lets them. */
+    /** The owner or an admin invites, or any member while the group lets them. */
     synchronized void invite(Session s, String groupId, UUID player, String name) {
         Group g = byId.get(parseId(groupId));
         if (g == null || !g.members.containsKey(s.uuid())
                 || g.members.containsKey(player) || g.invites.containsKey(player)) {
             return;
         }
-        if (g.ownerInvitesOnly && !s.uuid().equals(g.owner)) {
+        if (g.ownerInvitesOnly && !s.uuid().equals(g.owner) && !g.admins.contains(s.uuid())) {
             error(s, "owner-invites");
             return;
         }
@@ -248,9 +257,24 @@ final class Groups {
         sendInvites(player);
     }
 
-    synchronized void kick(Session s, String groupId, UUID player) {
+    /** The owner makes a member an admin, or takes it back. */
+    synchronized void admin(Session s, String groupId, UUID player, boolean on) {
         Group g = owned(s, groupId);
         if (g == null || player.equals(g.owner) || !g.members.containsKey(player)) {
+            return;
+        }
+        if (on ? g.admins.add(player) : g.admins.remove(player)) {
+            changed(g);
+        }
+    }
+
+    /** The owner removes anyone else; an admin, anyone who is neither the owner nor an admin. */
+    synchronized void kick(Session s, String groupId, UUID player) {
+        Group g = byId.get(parseId(groupId));
+        if (g == null || player.equals(g.owner) || !g.members.containsKey(player)) {
+            return;
+        }
+        if (!s.uuid().equals(g.owner) && !(g.admins.contains(s.uuid()) && !g.admins.contains(player))) {
             return;
         }
         String name = g.members.get(player);
@@ -264,6 +288,7 @@ final class Groups {
             return;
         }
         g.owner = player;
+        g.admins.remove(player);
         changed(g);
     }
 
@@ -420,6 +445,7 @@ final class Groups {
 
     private void removeMember(Group g, UUID player) {
         g.members.remove(player);
+        g.admins.remove(player);
         dropFrom(memberOf, player, g.id);
         Session gone = out.session(player);
         if (gone != null) {
@@ -437,6 +463,7 @@ final class Groups {
         }
         if (player.equals(g.owner)) {
             g.owner = g.members.keySet().iterator().next();
+            g.admins.remove(g.owner);
         }
         changed(g);
         presenceChanged(g);
@@ -490,6 +517,7 @@ final class Groups {
         info.invites = !g.ownerInvitesOnly;
         info.members = members(g.members);
         info.invited = members(g.invites);
+        info.admins = g.admins.stream().map(UUID::toString).toList();
         return new Messages.GroupState(info);
     }
 
@@ -575,6 +603,16 @@ final class Groups {
                     writePlayers(d, g.members);
                     writePlayers(d, g.invites);
                 }
+                d.writeInt(ADMINS_MAGIC);
+                List<Group> run = byId.values().stream().filter(group -> !group.admins.isEmpty()).toList();
+                d.writeInt(run.size());
+                for (Group g : run) {
+                    d.writeLong(g.id);
+                    d.writeShort(g.admins.size());
+                    for (UUID admin : g.admins) {
+                        writeUuid(d, admin);
+                    }
+                }
             } catch (IOException e) {
                 throw new IllegalStateException(e); // a byte array does not fail
             }
@@ -621,8 +659,31 @@ final class Groups {
                     invitedTo.computeIfAbsent(inv, k -> new HashSet<>()).add(id);
                 }
             }
+            readAdmins(d);
         }
         LOG.info("loaded {} groups from {}", byId.size(), file);
+    }
+
+    /** Nothing to read in a file saved before there were admins. */
+    private void readAdmins(DataInputStream d) throws IOException {
+        try {
+            if (d.readInt() != ADMINS_MAGIC) {
+                return;
+            }
+            int count = d.readInt();
+            for (int i = 0; i < count; i++) {
+                Group g = byId.get(d.readLong());
+                int n = d.readUnsignedShort();
+                for (int j = 0; j < n; j++) {
+                    UUID admin = readUuid(d);
+                    if (g != null) {
+                        g.admins.add(admin);
+                    }
+                }
+            }
+        } catch (EOFException e) {
+            // Saved by an older relay.
+        }
     }
 
     private static void writePlayers(DataOutputStream d, Map<UUID, String> players) throws IOException {

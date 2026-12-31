@@ -138,6 +138,57 @@ public class ConfigScreenGameTest implements FabricClientGameTest {
         context.takeScreenshot("relay-general-banned");
         context.runOnClient(client -> TeamLocatorClient.RELAY.setBannedForTest(false));
 
+        // A custom ping colour: offered to pay for while the relay has a payment link, chosen once paid.
+        java.util.List<java.net.URI> paidTo = new java.util.ArrayList<>();
+        var linkOpener = dev.spog.teamlocator.client.gui.LinkButton.opener;
+        dev.spog.teamlocator.client.gui.LinkButton.opener = paidTo::add;
+        var before = TeamLocatorClient.CONFIG.relaySettings;
+        context.runOnClient(client -> {
+            var settings = new dev.spog.teamlocator.client.RelaySettings();
+            settings.supportLink = "https://buy.stripe.com/test_link";
+            settings.supportMinimumPence = 500;
+            TeamLocatorClient.CONFIG.relaySettings = settings;
+            screen.openTabForTest(TeamLocatorConfigScreen.Tab.PINGS);
+        });
+        context.waitTicks(2);
+        int[] unlock = context.computeOnClient(client -> screen.unlockButtonForTest());
+        context.getInput().setCursorPos((unlock[0] + 100) * linkScale, (unlock[1] + 8) * linkScale);
+        context.waitTicks(5);
+        context.takeScreenshot("relay-ping-unlock");
+        context.getInput().pressMouse(com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT);
+        context.waitTicks(2);
+        context.runOnClient(client -> {
+            String link = paidTo.toString();
+            if (!link.equals("[https://buy.stripe.com/test_link?client_reference_id="
+                    + client.getUser().getProfileId() + "]")) {
+                throw new AssertionError("the payment link names the player, got " + link);
+            }
+        });
+        context.getInput().setCursorPos(0, 0);
+        context.runOnClient(client -> {
+            TeamLocatorClient.CONFIG.pingColorIndex = 5;
+            TeamLocatorClient.CONFIG.pingCustomColor = "#FF00AA";
+            var self = client.getUser().getProfileId();
+            if (dev.spog.teamlocator.client.PingPalette.own(self).equals("#ff00aa")) {
+                throw new AssertionError("a custom colour needs paying for");
+            }
+            TeamLocatorClient.RELAY.setCustomColorForTest(true);
+            if (!dev.spog.teamlocator.client.PingPalette.own(self).equals("#ff00aa")) {
+                throw new AssertionError("a paid custom colour is used");
+            }
+        });
+        context.waitTicks(2);
+        context.takeScreenshot("relay-ping-custom");
+        context.runOnClient(client -> {
+            if (screen.unlockButtonForTest() != null) {
+                throw new AssertionError("nothing left to unlock once paid");
+            }
+            TeamLocatorClient.RELAY.setCustomColorForTest(false);
+            TeamLocatorClient.CONFIG.pingColorIndex = 0;
+            TeamLocatorClient.CONFIG.relaySettings = before;
+        });
+        dev.spog.teamlocator.client.gui.LinkButton.opener = linkOpener;
+
         // With motion back on, a tab change is caught mid-slide, then settled.
         context.runOnClient(client -> {
             dev.spog.spore.ui.screen.Glide.enabled = true;

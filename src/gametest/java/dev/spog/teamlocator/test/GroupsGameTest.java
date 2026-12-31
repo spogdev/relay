@@ -470,7 +470,7 @@ public class GroupsGameTest implements FabricClientGameTest {
                 }
             }
             check(buttons == 1 && found, "resizing moves the one Groups button instead of adding another");
-            TeamLocatorClient.CONFIG.groupsButtonPosition = TeamConfig.ButtonCorner.TOP_RIGHT;
+            TeamLocatorClient.CONFIG.groupsButtonPosition = TeamConfig.ButtonCorner.BOTTOM_RIGHT;
         });
         context.takeScreenshot("relay-groups-multiplayer-button-moved");
         RelayMenuScreen everywhere = context.computeOnClient(client ->

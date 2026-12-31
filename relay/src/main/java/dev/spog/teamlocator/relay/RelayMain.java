@@ -12,7 +12,7 @@ import java.net.InetSocketAddress;
  *   java -jar teamlocator-relay-all.jar --port 8080
  * </pre>
  *
- * Put a TLS-terminating reverse proxy (e.g. Caddy) in front for {@code wss://}; see the README.
+ * Put a TLS-terminating reverse proxy (e.g. Caddy) in front for {@code wss://}.
  *
  * <p>Moderation lives in the SpogStats dashboard. Give the relay project's secret with
  * {@code --dashboard-secret} or the {@code RELAY_DASHBOARD_SECRET} environment variable (the

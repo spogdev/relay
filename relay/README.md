@@ -108,7 +108,7 @@ clients keep their trust lists and the relay keeps serving `trust-update` for th
 
 `banners` show in the settings screen of current clients:
 
-- `tab`: `general`, `chat`, `groups`, `hud`, `pings`, `toasts`, `integrations` or `trust` (the last
+- `tab`: `general`, `locations`, `chat`, `groups`, `hud`, `pings`, `toasts`, `integrations` or `trust` (the last
   is gone while `trustList` is false).
 - `before`: `top` (default), `bottom`, a section as `section.<name>` or a setting by name, taken from
   the mod's language keys after `relay.config.`: for example `section.sharing`, `share_location`,

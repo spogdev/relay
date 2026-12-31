@@ -125,6 +125,8 @@ public final class RelayClient {
      */
     private volatile UUID authedUuid;
     private volatile long backoffMs = 1_000L;
+    private volatile long lastForcedMs = 0L;
+    private static final long FORCE_RECONNECT_GAP_MS = 5_000L;
     /**
      * When Mojang's rate limiter last refused a joinServer, so a successful auth immediately after
      * doesn't reset the backoff straight back into the limiter's window. 0 means "never".
@@ -173,6 +175,31 @@ public final class RelayClient {
         this.sharingSet = sharingSet;
         this.alertSet = alertSet;
         this.onReauthenticated = onReauthenticated;
+    }
+
+    /** What the settings screen says of the connection. */
+    public enum Status {
+        CONNECTED,
+        /** Not connected, with an attempt in flight or waiting for its turn. */
+        RECONNECTING,
+        /** Not connected and not trying to be. */
+        DISCONNECTED
+    }
+
+    public Status status() {
+        return isReady() ? Status.CONNECTED : active ? Status.RECONNECTING : Status.DISCONNECTED;
+    }
+
+    /**
+     * Drops the connection, if there is one, and makes a new attempt at once. Presses close together
+     * count as one: each attempt calls Mojang's joinServer, whose rate limit the game shares.
+     */
+    public void reconnect() {
+        long now = System.currentTimeMillis();
+        if (now - lastForcedMs >= FORCE_RECONNECT_GAP_MS) {
+            lastForcedMs = now;
+            connect(url, mcServerKey);
+        }
     }
 
     public boolean isReady() {
@@ -349,7 +376,12 @@ public final class RelayClient {
         // the retry actually lands past the window.
         long cap = shouldYieldJoinServer() ? RATE_LIMIT_BACKOFF_MS : MAX_BACKOFF_MS;
         backoffMs = Math.min(Math.max(backoffMs * 2, delay), cap);
-        executor.schedule(this::open, delay, TimeUnit.MILLISECONDS);
+        // A retry that has been overtaken by a newer attempt, forced or not, must not open another.
+        executor.schedule(() -> {
+            if (gen == attempt.get()) {
+                open();
+            }
+        }, delay, TimeUnit.MILLISECONDS);
     }
 
     private synchronized void armLostToast() {

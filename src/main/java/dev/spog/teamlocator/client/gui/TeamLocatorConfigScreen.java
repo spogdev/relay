@@ -58,6 +58,7 @@ import java.util.UUID;
 public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfigScreen.Tab> {
     private static final int LINK_GAP = 4;
     private List<LinkButton> links = List.of();
+    private int[] maxDistanceBar;
 
     /** Which page is showing. */
     public enum Tab implements SporeTab {
@@ -613,6 +614,7 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
                     config.playerMarkerHideDistance = value;
                     config.save();
                 });
+        drawMaxDistanceRow(body, usable, note);
         body.toggle(row("player_marker_show_distance"),
                 config.playerMarkerShowDistance,
                 RelayLang.text("relay.config.player_marker_show_distance.desc"), on -> {
@@ -719,6 +721,45 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
     }
 
     /** HUD scale, which runs 0.5..2.0 rather than over a list of steps. */
+    /**
+     * The furthest a marker is shown: a step for each thousand blocks, and past the last of them,
+     * at the slider's right end, no limit.
+     */
+    private void drawMaxDistanceRow(Body body, boolean usable, Component note) {
+        Component title = row("player_marker_max");
+        body.hoverControlRow();
+        body.graphics().text(body.font(), title, body.x(), body.controlLabelY(),
+                usable ? SporeTheme.LABEL_COLOR : SporeTheme.MUTED_COLOR, false);
+
+        int steps = TeamConfig.MARKER_MAX_THOUSANDS;
+        int thousands = config.playerMarkerMaxThousands;
+        int step = thousands == 0 ? steps : thousands - 1;
+        int barX = body.controlX();
+        int top = body.y() - 4;
+        maxDistanceBar = new int[] {barX, top};
+        SporeSlider.bar(body.graphics(), body.font(), barX, top, SporeTheme.CONTROL_W,
+                usable ? (double) step / steps : 0.0,
+                thousands == 0 ? RelayLang.text("relay.config.player_marker_max.unlimited").getString()
+                        : thousands + "km",
+                usable, usable ? body.mouseX() : -1, body.mouseY());
+        if (usable) {
+            body.addSliderZone(barX, top, SporeTheme.CONTROL_W, px -> {
+                int picked = SporeSlider.pickRange(px, barX, SporeTheme.CONTROL_W, 0, steps);
+                config.playerMarkerMaxThousands = picked == steps ? 0 : picked + 1;
+                config.save();
+            });
+        }
+        body.tooltipFor(body.x(), body.controlLabelY() - 2, body.x() + body.font().width(title),
+                body.controlLabelY() + 10,
+                note != null ? note : RelayLang.text("relay.config.player_marker_max.desc"));
+        body.advance(SporeTheme.ROW_HEIGHT + 2);
+    }
+
+    /** Where the Maximum Distance slider was last drawn, as left and top; for the client gametest. */
+    public int[] maxDistanceBarForTest() {
+        return maxDistanceBar;
+    }
+
     private void drawScaleRow(Body body) {
         banners.at("hud_scale");
         body.hoverControlRow();

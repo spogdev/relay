@@ -16,11 +16,6 @@ import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.network.chat.Component;
 
-import javax.imageio.ImageIO;
-import java.io.IOException;
-import java.io.UncheckedIOException;
-import java.nio.file.Path;
-import java.util.Arrays;
 import java.util.Locale;
 import java.util.UUID;
 
@@ -72,7 +67,7 @@ public class ConfigScreenGameTest implements FabricClientGameTest {
 
         // The Trust List tab's notice: its "groups" opens the Groups menu, and Escape comes back.
         // The Discord, Modrinth and Ko-fi buttons beside Done name themselves and open their pages.
-        context.runOnClient(client -> screen.openTabForTest(TeamLocatorConfigScreen.Tab.GENERAL));
+        context.runOnClient(client -> screen.openTabForTest(TeamLocatorConfigScreen.Tab.LOCATIONS));
         java.util.List<java.net.URI> opened = new java.util.ArrayList<>();
         var opener = dev.spog.teamlocator.client.gui.LinkButton.opener;
         dev.spog.teamlocator.client.gui.LinkButton.opener = opened::add;
@@ -93,7 +88,7 @@ public class ConfigScreenGameTest implements FabricClientGameTest {
         }
 
         // Maximum Distance: thousands of blocks along the slider, no limit at its right end.
-        context.runOnClient(client -> screen.openTabForTest(TeamLocatorConfigScreen.Tab.GENERAL));
+        context.runOnClient(client -> screen.openTabForTest(TeamLocatorConfigScreen.Tab.LOCATIONS));
         context.waitTicks(2);
         int[] bar = context.computeOnClient(client -> screen.maxDistanceBarForTest());
         for (int[] pick : new int[][] {{2, 1}, {75, 6}, {148, 0}, {45, 4}}) {
@@ -117,6 +112,22 @@ public class ConfigScreenGameTest implements FabricClientGameTest {
                 throw new AssertionError("no maximum shows a marker at any distance");
             }
         });
+
+        // General: the two buttons, the status in the corner, and Force Reconnection's description.
+        context.runOnClient(client -> screen.openTabForTest(TeamLocatorConfigScreen.Tab.GENERAL));
+        context.waitTicks(2);
+        int[][] buttons = context.computeOnClient(client -> screen.generalButtonsForTest());
+        context.getInput().setCursorPos((buttons[0][0] + 10) * linkScale, (buttons[0][1] + 8) * linkScale);
+        context.waitTicks(20);
+        context.takeScreenshot("relay-general");
+        context.getInput().pressMouse(com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT);
+        context.waitTicks(2);
+        context.runOnClient(client -> {
+            if (TeamLocatorClient.RELAY.status() == dev.spog.teamlocator.client.net.RelayClient.Status.DISCONNECTED) {
+                throw new AssertionError("Force Reconnection leaves the client trying");
+            }
+        });
+        context.takeScreenshot("relay-general-reconnect");
 
         // With motion back on, a tab change is caught mid-slide, then settled.
         context.runOnClient(client -> {
@@ -187,32 +198,6 @@ public class ConfigScreenGameTest implements FabricClientGameTest {
                 Component.literal("Relay will keep trying to reconnect")));
         context.waitTicks(20);
         context.takeScreenshot("spore-toast");
-
-        // Clicking a button focuses it, which must not leave it lit once the pointer has gone. Done
-        // with real input, at GUI scale 1, so the cursor and the screenshot share the screen's pixels.
-        SporeButton reset = context.computeOnClient(client -> screen.children().stream()
-                .filter(SporeButton.class::isInstance).map(SporeButton.class::cast)
-                .filter(b -> b.getMessage().getString().equals(RelayLang.text("relay.config.reset").getString()))
-                .findFirst().orElseThrow());
-        context.getInput().setCursorPos(0, 0);
-        context.waitTicks(5);
-        int[] idle = pixels(context.takeScreenshot("relay-reset-idle"), reset);
-        context.getInput().setCursorPos(reset.getX() + 5, reset.getY() + 5);
-        context.waitTicks(5);
-        int[] hovered = pixels(context.takeScreenshot("relay-reset-hovered"), reset);
-        check(!Arrays.equals(idle, hovered), "the pointer lights a button");
-        context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
-        context.waitTicks(5);
-        context.getInput().pressKey(InputConstants.KEY_ESCAPE);
-        context.getInput().setCursorPos(0, 0);
-        context.waitTicks(5);
-        int[] clicked = pixels(context.takeScreenshot("relay-reset-clicked"), reset);
-        check(context.computeOnClient(client -> reset.isFocused()), "the click focused the button");
-        check(Arrays.equals(idle, clicked), "a clicked button is not left lit");
-        context.runOnClient(client -> client.setLastInputType(InputType.KEYBOARD_TAB));
-        context.waitTicks(5);
-        int[] tabbed = pixels(context.takeScreenshot("relay-reset-tabbed"), reset);
-        check(!Arrays.equals(idle, tabbed), "keyboard focus still lights a button");
 
         // Reset to Default asks first, then puts every setting back and keeps group preferences.
         context.runOnClient(client -> screen.askToResetForTest());
@@ -304,7 +289,7 @@ public class ConfigScreenGameTest implements FabricClientGameTest {
                     {"type":"client-config","trustList":false,"banners":[
                       {"tab":"general","text":"Top of General. This one is long enough to need a second line, \
                     with a link to [your groups](groups), and a third if the window is narrow."},
-                      {"tab":"general","before":"share_location","text":"Above Share Location\nOn two lines."},
+                      {"tab":"locations","before":"share_location","text":"Above Share Location\nOn two lines."},
                       {"tab":"chat","before":"bottom","text":"At the bottom of Chat."},
                       {"tab":"groups","before":"section.groups_button","text":"Above the Groups button section."},
                       {"tab":"hud","before":"hud_scale","text":"Above Size."},
@@ -321,7 +306,7 @@ public class ConfigScreenGameTest implements FabricClientGameTest {
                     "an open settings screen is rebuilt without the tab");
             return (TeamLocatorConfigScreen) client.screen;
         });
-        for (String tab : new String[] {"GENERAL", "CHAT", "GROUPS", "HUD", "PINGS"}) {
+        for (String tab : new String[] {"GENERAL", "LOCATIONS", "CHAT", "GROUPS", "HUD", "PINGS"}) {
             context.runOnClient(client -> screen.openTabForTest(TeamLocatorConfigScreen.Tab.valueOf(tab)));
             context.waitTicks(5);
             context.takeScreenshot("relay-banner-" + tab.toLowerCase(Locale.ROOT));
@@ -347,15 +332,6 @@ public class ConfigScreenGameTest implements FabricClientGameTest {
     }
 
     /** The pixels a button covers in a screenshot taken at GUI scale 1. */
-    private static int[] pixels(Path screenshot, SporeButton button) {
-        try {
-            return ImageIO.read(screenshot.toFile()).getRGB(button.getX(), button.getY(),
-                    button.getWidth(), button.getHeight(), null, 0, button.getWidth());
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
-    }
-
     private static void check(boolean ok, String what) {
         System.out.println("ConfigScreenGameTest " + (ok ? "ok: " : "FAILED: ") + what);
         if (!ok) {

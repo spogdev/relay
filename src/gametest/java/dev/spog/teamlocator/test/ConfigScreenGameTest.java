@@ -128,6 +128,16 @@ public class ConfigScreenGameTest implements FabricClientGameTest {
         });
         context.takeScreenshot("relay-general-reconnect");
 
+        context.runOnClient(client -> {
+            TeamLocatorClient.RELAY.setBannedForTest(true);
+            if (TeamLocatorClient.RELAY.status() != dev.spog.teamlocator.client.net.RelayClient.Status.BANNED) {
+                throw new AssertionError("a ban is named, not called reconnecting");
+            }
+        });
+        context.waitTicks(2);
+        context.takeScreenshot("relay-general-banned");
+        context.runOnClient(client -> TeamLocatorClient.RELAY.setBannedForTest(false));
+
         // With motion back on, a tab change is caught mid-slide, then settled.
         context.runOnClient(client -> {
             dev.spog.spore.ui.screen.Glide.enabled = true;

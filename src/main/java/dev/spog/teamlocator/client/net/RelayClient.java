@@ -164,8 +164,8 @@ public final class RelayClient {
     private volatile boolean notifiedDisconnect;
     /** The "lost" toast waiting out its grace period, or null; guarded by {@code this}. */
     private ScheduledFuture<?> lostToast;
-    /** Whether the "you are banned" toast has been shown for the current run of ban rejections. */
-    private volatile boolean notifiedBanned;
+    /** The relay's last verdict was a ban; its toast is shown once for each run of them. */
+    private volatile boolean banned;
     /** Serializes sendText calls; the JDK WebSocket rejects overlapping sends. */
     private CompletableFuture<?> sendChain = CompletableFuture.completedFuture(null);
     private final Object sendLock = new Object();
@@ -183,11 +183,24 @@ public final class RelayClient {
         /** Not connected, with an attempt in flight or waiting for its turn. */
         RECONNECTING,
         /** Not connected and not trying to be. */
-        DISCONNECTED
+        DISCONNECTED,
+        /** The relay turned this account away as banned; still retried, in case the ban is lifted. */
+        BANNED
     }
 
     public Status status() {
-        return isReady() ? Status.CONNECTED : active ? Status.RECONNECTING : Status.DISCONNECTED;
+        if (isReady()) {
+            return Status.CONNECTED;
+        }
+        if (banned) {
+            return Status.BANNED;
+        }
+        return active ? Status.RECONNECTING : Status.DISCONNECTED;
+    }
+
+    /** Stands in for the relay's verdict, for the client gametest. */
+    public void setBannedForTest(boolean verdict) {
+        banned = verdict;
     }
 
     /**
@@ -996,12 +1009,12 @@ public final class RelayClient {
             // a lost connection below, and that toast would replace this one with the wrong reason.
             authenticated = false;
             cancelLostToast();
-            if (!notifiedBanned) {
-                notifiedBanned = true;
+            if (!banned) {
+                banned = true;
                 RelayToasts.banned();
             }
         } else {
-            notifiedBanned = false;
+            banned = false;
         }
         WebSocket ws = socket;
         if (ws != null) {
@@ -1031,7 +1044,7 @@ public final class RelayClient {
         // Balance the "lost" toast, so the user knows teammates are live again. Silent on a first
         // connect, or back within the grace period, neither of which announced anything.
         cancelLostToast();
-        notifiedBanned = false; // let in, so a later ban is a new one to tell them about
+        banned = false; // let in, so a later ban is a new one to tell them about
         if (notifiedDisconnect) {
             notifiedDisconnect = false;
             RelayToasts.connectionRestored();

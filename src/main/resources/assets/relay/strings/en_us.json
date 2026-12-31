@@ -207,6 +207,7 @@
   "relay.groups.menu.nickname": "Nickname",
   "relay.groups.menu.transfer": "Transfer Ownership",
   "relay.groups.menu.kick": "Kick",
+  "relay.link.kofi": "Donate \ue7a1",
   "relay.link.discord": "Join Discord Server \ue7a1",
   "relay.link.modrinth": "Open Modrinth Page \ue7a1",
   "relay.groups.menu.make_admin": "Make Admin",

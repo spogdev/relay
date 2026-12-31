@@ -2,6 +2,7 @@ package dev.spog.teamlocator.client.gui;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.blaze3d.platform.cursor.CursorTypes;
+import dev.spog.spore.ui.screen.Glide;
 import dev.spog.spore.ui.screen.SporeConfigScreen;
 import dev.spog.spore.ui.screen.SporeTab;
 import dev.spog.spore.ui.screen.Tooltips;
@@ -150,6 +151,8 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
     private String chatFor;
     /** How far the chat is scrolled back from its newest line, in pixels. */
     private int chatScroll;
+    /** The chat as drawn, gliding after {@link #chatScroll}. */
+    private final Glide chatGlide = new Glide();
     /** The chat window, for the scroll wheel, and how far back it can go. */
     private int[] chatArea;
     private int chatMax;
@@ -240,15 +243,6 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
     @Override
     protected int panelFill() {
         return everyServer ? super.panelFill() : 0xE612171E;
-    }
-
-    /** The tabs not open: the panel's own see-through, a few shades lighter, and lighter still under the pointer. */
-    @Override
-    protected int idleTabFill(boolean hovered) {
-        if (everyServer) {
-            return hovered ? 0x50586373 : 0x50485260;
-        }
-        return hovered ? 0xE6303A47 : 0xE6252D39;
     }
 
     /** The dark box the cards and the chat sit in. */
@@ -1290,6 +1284,7 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
         finishRename(true);
         chatFor = g.id;
         chatScroll = 0;
+        chatGlide.jump(0);
         Groups.requestHistory(g, false);
         setFocused(chatBox.widget());
     }
@@ -1434,11 +1429,12 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
         chatMax = Math.max(0, total - view);
         chatScroll = Math.clamp(chatScroll, 0, chatMax);
         chatArea = new int[] {left, top, right, bottom};
+        int shownScroll = chatGlide.toward(chatScroll);
         int clipTop = Math.max(top + 1, body.viewTop());
         int clipBottom = Math.min(bottom - 1, body.viewBottom());
         if (clipBottom > clipTop) {
             gfx.enableScissor(left + 1, clipTop, right - 1, clipBottom);
-            int y = innerBottom - total + chatScroll;
+            int y = innerBottom - total + shownScroll;
             for (int i = 0; i < lines.size(); i++) {
                 int h = heights.get(i);
                 if (y + h > clipTop && y < clipBottom) {
@@ -1459,7 +1455,7 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
             }
             gfx.disableScissor();
         }
-        SporeDraw.scrollbar(gfx, right - 5, top + 3, bottom - top - 6, view, total, chatMax - chatScroll);
+        SporeDraw.scrollbar(gfx, right - 5, top + 3, bottom - top - 6, view, total, chatMax - shownScroll);
     }
 
     /**

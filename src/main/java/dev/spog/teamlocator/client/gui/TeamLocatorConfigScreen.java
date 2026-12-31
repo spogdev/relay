@@ -217,12 +217,18 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
         // Beside Done, which is the first of the library's buttons.
         SporeButton done = children().stream().filter(SporeButton.class::isInstance).map(SporeButton.class::cast)
                 .findFirst().orElseThrow();
-        int modrinthLeft = done.getX() - LINK_GAP - LinkButton.SIZE;
+        int step = LINK_GAP + LinkButton.SIZE;
+        int left = done.getX() - 3 * step;
         links = List.of(
-                new LinkButton(modrinthLeft - LINK_GAP - LinkButton.SIZE, done.getY(), "discord",
-                        "https://discord.com/invite/3sdSqVqPwq"),
-                new LinkButton(modrinthLeft, done.getY(), "modrinth", "https://modrinth.com/mod/relay"));
+                new LinkButton(left, done.getY(), "discord", "https://discord.com/invite/3sdSqVqPwq"),
+                new LinkButton(left + step, done.getY(), "modrinth", "https://modrinth.com/mod/relay"),
+                new LinkButton(left + 2 * step, done.getY(), "kofi", "https://ko-fi.com/spogdev"));
         links.forEach(this::addRenderableWidget);
+    }
+
+    @Override
+    protected boolean slidesBetweenTabs() {
+        return true;
     }
 
     /** What the pointer is on beside Done is named above it. */
@@ -236,7 +242,7 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
         }
     }
 
-    /** Where the Discord and Modrinth buttons are, as left and top, for the client gametest. */
+    /** Where the link buttons are, as left and top, for the client gametest. */
     public List<int[]> linksForTest() {
         return links.stream().map(link -> new int[] {link.getX(), link.getY()}).toList();
     }

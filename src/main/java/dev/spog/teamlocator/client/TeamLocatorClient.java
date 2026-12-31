@@ -299,7 +299,7 @@ public class TeamLocatorClient implements ClientModInitializer {
                 at = shaft;
             }
         }
-        String color = PingPalette.forPlayer(client.getSession().getUuidOrNull(), CONFIG.pingColorIndex);
+        String color = PingPalette.own(client.getSession().getUuidOrNull());
         String dimension = player.getEntityWorld().getRegistryKey().getValue().toString();
         RELAY.sendMapPing(at.x, at.y, at.z, dimension, color, kind);
         // Show our own ping immediately: the relay never echoes it back to us, and a marker that

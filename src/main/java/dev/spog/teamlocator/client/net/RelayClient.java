@@ -125,6 +125,8 @@ public final class RelayClient {
     private volatile UUID authedUuid;
     private volatile long backoffMs = 1_000L;
     private volatile long lastForcedMs = 0L;
+    /** Whether the relay says this player has paid to choose any ping colour. */
+    private volatile boolean customColor;
     private static final long FORCE_RECONNECT_GAP_MS = 5_000L;
     /**
      * When Mojang's rate limiter last refused a joinServer, so a successful auth immediately after
@@ -212,6 +214,15 @@ public final class RelayClient {
             lastForcedMs = now;
             connect(url, mcServerKey);
         }
+    }
+
+    public boolean hasCustomColor() {
+        return customColor;
+    }
+
+    /** Stands in for the relay's word on a payment, for the client gametest. */
+    public void setCustomColorForTest(boolean unlocked) {
+        customColor = unlocked;
     }
 
     public boolean isReady() {
@@ -477,8 +488,7 @@ public final class RelayClient {
         // re-validates it against our own palette either way.
         MinecraftClient mc = MinecraftClient.getInstance();
         if (mc.getSession().getUuidOrNull() != null) {
-            o.addProperty("pingColor", PingPalette.forPlayer(
-                    mc.getSession().getUuidOrNull(), TeamLocatorClient.CONFIG.pingColorIndex));
+            o.addProperty("pingColor", PingPalette.own(mc.getSession().getUuidOrNull()));
         }
         sendIfReady(o);
     }
@@ -836,6 +846,7 @@ public final class RelayClient {
         switch (obj.get("type").getAsString()) {
             case "auth-challenge" -> onChallenge(obj.get("serverId").getAsString(), gen);
             case "auth-ok" -> onAuthOk(obj);
+            case "supporter" -> customColor = obj.has("customColor") && obj.get("customColor").getAsBoolean();
             case "client-config" -> {
                 RelaySettings.apply(RelaySettings.parse(obj));
                 TeamLocatorClient.syncToServer();
@@ -1024,6 +1035,7 @@ public final class RelayClient {
 
     private void onAuthOk(JsonObject obj) {
         authenticated = true;
+        customColor = obj.has("customColor") && obj.get("customColor").getAsBoolean();
         // Before trust is pushed below, which the settings may change. A relay too old to send any
         // puts them back to the built-in ones.
         RelaySettings.apply(obj.has("config") && obj.get("config").isJsonObject()

@@ -2,6 +2,7 @@ package dev.spog.teamlocator.client.gui;
 
 import dev.spog.spore.ui.screen.SporeConfigScreen;
 import dev.spog.spore.ui.screen.SporeTab;
+import dev.spog.spore.ui.screen.Tooltips;
 import dev.spog.spore.ui.theme.SporeDraw;
 import dev.spog.spore.ui.theme.SporeTheme;
 import dev.spog.spore.ui.widget.SporeButton;
@@ -55,6 +56,9 @@ import java.util.UUID;
  */
 @Environment(EnvType.CLIENT)
 public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfigScreen.Tab> {
+    private static final int LINK_GAP = 4;
+    private List<LinkButton> links = List.of();
+
     /** Which page is showing. */
     public enum Tab implements SporeTab {
         GENERAL("relay.config.tab.general"),
@@ -210,6 +214,31 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
         register(trust.nameInput());
         register(primaryColorInput);
         register(secondaryColorInput);
+        // Beside Done, which is the first of the library's buttons.
+        SporeButton done = children().stream().filter(SporeButton.class::isInstance).map(SporeButton.class::cast)
+                .findFirst().orElseThrow();
+        int modrinthLeft = done.getX() - LINK_GAP - LinkButton.SIZE;
+        links = List.of(
+                new LinkButton(modrinthLeft - LINK_GAP - LinkButton.SIZE, done.getY(), "discord",
+                        "https://discord.com/invite/3sdSqVqPwq"),
+                new LinkButton(modrinthLeft, done.getY(), "modrinth", "https://modrinth.com/mod/relay"));
+        links.forEach(this::addRenderableWidget);
+    }
+
+    /** What the pointer is on beside Done is named above it. */
+    @Override
+    protected void drawTabOverlay(GuiGraphicsExtractor graphics, Tab tab, int mouseX, int mouseY) {
+        for (LinkButton link : links) {
+            if (link.isHovered()) {
+                Tooltips.drawPointing(graphics, font, link.getMessage().getString(),
+                        link.getX() + LinkButton.SIZE / 2, link.getY(), width);
+            }
+        }
+    }
+
+    /** Where the Discord and Modrinth buttons are, as left and top, for the client gametest. */
+    public List<int[]> linksForTest() {
+        return links.stream().map(link -> new int[] {link.getX(), link.getY()}).toList();
     }
 
     /**

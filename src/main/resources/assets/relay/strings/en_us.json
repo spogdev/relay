@@ -207,6 +207,8 @@
   "relay.groups.menu.nickname": "Nickname",
   "relay.groups.menu.transfer": "Transfer Ownership",
   "relay.groups.menu.kick": "Kick",
+  "relay.link.discord": "Join Discord Server \ue7a1",
+  "relay.link.modrinth": "Open Modrinth Page \ue7a1",
   "relay.groups.menu.make_admin": "Make Admin",
   "relay.groups.menu.remove_admin": "Remove Admin",
   "relay.groups.leave.confirm": "Leave %s?",

@@ -179,6 +179,58 @@ public class ConfigScreenGameTest implements FabricClientGameTest {
         });
         context.waitTicks(2);
         context.takeScreenshot("relay-ping-custom");
+
+        // The swatch beside Custom opens the picker: hue strip, square and hex all set the colour.
+        int[] swatch = context.computeOnClient(client -> screen.pingSwatchForTest());
+        check(swatch != null, "a paid custom colour has a swatch to pick it with");
+        context.getInput().setCursorPos((swatch[0] + 10) * linkScale, (swatch[1] + 10) * linkScale);
+        context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
+        context.waitTicks(3);
+        int[] areas = context.computeOnClient(client -> screen.pickerForTest());
+        check(areas != null, "clicking the swatch opens the picker");
+        context.getInput().setCursorPos((areas[4] + 3) * linkScale, areas[1] * linkScale);
+        context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
+        context.getInput().setCursorPos((areas[0] + areas[2] - 1) * linkScale, areas[1] * linkScale);
+        context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
+        context.waitTicks(2);
+        context.runOnClient(client -> check(TeamLocatorClient.CONFIG.pingCustomColor.equals("#ff0000"),
+                "the top of the strip and corner of the square are red, got "
+                        + TeamLocatorClient.CONFIG.pingCustomColor));
+        context.getInput().setCursorPos(areas[0] * linkScale, (areas[1] + areas[3] - 1) * linkScale);
+        context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
+        context.waitTicks(2);
+        context.runOnClient(client -> check(TeamLocatorClient.CONFIG.pingCustomColor.equals("#000000"),
+                "the bottom of the square is black"));
+        int[] hex = context.computeOnClient(client -> screen.pickerHexForTest());
+        context.getInput().setCursorPos(hex[0] * linkScale, hex[1] * linkScale);
+        context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
+        context.getInput().pressKey(InputConstants.KEY_END);
+        for (int i = 0; i < 7; i++) {
+            context.getInput().pressKey(InputConstants.KEY_BACKSPACE);
+        }
+        context.getInput().typeChars("#33cc88");
+        context.waitTicks(3);
+        context.runOnClient(client -> check(TeamLocatorClient.CONFIG.pingCustomColor.equals("#33cc88"),
+                "a typed colour is used, got " + TeamLocatorClient.CONFIG.pingCustomColor));
+        context.takeScreenshot("relay-ping-picker");
+        context.getInput().pressKey(InputConstants.KEY_ESCAPE);
+        context.waitTicks(2);
+        context.runOnClient(client -> check(screen.pickerForTest() == null && client.gui.screen() == screen,
+                "Escape closes only the picker"));
+        context.getInput().setCursorPos((swatch[0] + 10) * linkScale, (swatch[1] + 10) * linkScale);
+        context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
+        context.waitTicks(2);
+        context.getInput().setCursorPos(2, 2);
+        context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
+        context.waitTicks(2);
+        context.runOnClient(client -> {
+            check(screen.pickerForTest() == null, "a click outside closes the picker");
+            TeamLocatorClient.CONFIG.pingColorIndex = 0;
+        });
+        context.waitTicks(2);
+        context.runOnClient(client -> check(screen.pingSwatchForTest() == null,
+                "a palette colour's swatch opens nothing"));
+        context.getInput().setCursorPos(0, 0);
         context.runOnClient(client -> {
             if (screen.unlockButtonForTest() != null) {
                 throw new AssertionError("nothing left to unlock once paid");

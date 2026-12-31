@@ -26,8 +26,11 @@ import net.fabricmc.api.Environment;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.PlayerFaceExtractor;
+import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.blaze3d.platform.cursor.CursorTypes;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.multiplayer.PlayerInfo;
 import net.minecraft.client.resources.DefaultPlayerSkin;
 import net.minecraft.world.entity.player.PlayerSkin;
@@ -113,7 +116,10 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
     private final SporeTextBox primaryColorInput;
     private final SporeTextBox secondaryColorInput;
     private final SporeTextBox pingCustomInput;
+    private final ColorPicker picker;
     private int[] unlockRow;
+    /** The swatch beside Ping Color, as left and top, while it opens the picker. */
+    private int[] pingSwatch;
 
     public TeamLocatorConfigScreen(Screen parent, TeamConfig config) {
         super(parent, Component.literal("Relay"), tabs(config), Tab.LOCATIONS);
@@ -181,10 +187,11 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
         trust = new TrustListPanel(config, this::setFocused);
 
         pingCustomInput = colorBox(font, config.pingCustomColor,
-                "relay.config.ping_custom_color", value -> {
-                    config.pingCustomColor = value;
-                    config.save();
-                });
+                "relay.config.ping_custom_color", this::typedPingColor);
+        picker = new ColorPicker(pingCustomInput, value -> {
+            config.pingCustomColor = value;
+            config.save();
+        });
         primaryColorInput = colorBox(font, config.hudPrimaryColor,
                 "relay.config.hud_primary_color", value -> {
                     config.hudPrimaryColor = value;
@@ -224,6 +231,8 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
     @Override
     protected void init() {
         super.init();
+        // A resize moves everything the picker was opened beside.
+        picker.close();
         register(chatPrefixInput);
         register(trust.nameInput());
         register(primaryColorInput);
@@ -353,6 +362,124 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
         banners.rest();
     }
 
+    // ------------------------------------------------------ Colour picker
+
+    private void typedPingColor(String value) {
+        config.pingCustomColor = value;
+        config.save();
+        picker.typed(value);
+    }
+
+    /** While the picker is open the pointer is its own: nothing beneath it lights up. */
+    @Override
+    public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+        boolean picking = picker.isOpen();
+        super.extractRenderState(graphics, picking ? -1000 : mouseX, picking ? -1000 : mouseY, partialTick);
+        if (!picker.isOpen()) {
+            return;
+        }
+        graphics.nextStratum();
+        picker.draw(graphics, mouseX, mouseY, partialTick, height);
+        if (picker.overHex(mouseX, mouseY)) {
+            graphics.requestCursor(CursorTypes.IBEAM);
+        } else if (picker.contains(mouseX, mouseY)) {
+            graphics.requestCursor(CursorTypes.POINTING_HAND);
+        }
+    }
+
+    @Override
+    public boolean mouseClicked(MouseButtonEvent event, boolean doubled) {
+        if (!picker.isOpen()) {
+            return super.mouseClicked(event, doubled);
+        }
+        // Like a menu: a click anywhere else only closes it.
+        if (!picker.contains(event.x(), event.y())) {
+            picker.close();
+            setFocused(null);
+            return true;
+        }
+        if (event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
+            if (picker.overHex(event.x(), event.y())) {
+                setFocused(pingCustomInput.widget());
+                pingCustomInput.widget().mouseClicked(event, doubled);
+                setDragging(true);
+            } else {
+                setFocused(null);
+                picker.press(event.x(), event.y());
+            }
+        }
+        return true;
+    }
+
+    @Override
+    public boolean mouseDragged(MouseButtonEvent event, double dragX, double dragY) {
+        return picker.isOpen() && picker.drag(event.x(), event.y())
+                || super.mouseDragged(event, dragX, dragY);
+    }
+
+    @Override
+    public boolean mouseReleased(MouseButtonEvent event) {
+        return picker.isOpen() && picker.release() || super.mouseReleased(event);
+    }
+
+    @Override
+    public boolean mouseScrolled(double mouseX, double mouseY, double deltaX, double deltaY) {
+        if (picker.isOpen()) {
+            picker.close();
+            setFocused(null);
+            return true;
+        }
+        return super.mouseScrolled(mouseX, mouseY, deltaX, deltaY);
+    }
+
+    @Override
+    public boolean keyPressed(KeyEvent event) {
+        // Escape and Enter shut the picker rather than the screen.
+        if (picker.isOpen() && (event.isEscape() || event.isConfirmation())) {
+            picker.close();
+            setFocused(null);
+            return true;
+        }
+        return super.keyPressed(event);
+    }
+
+    @Override
+    protected void onTabChanged(Tab tab) {
+        super.onTabChanged(tab);
+        picker.close();
+    }
+
+    @Override
+    protected boolean tabMouseClicked(Tab tab, MouseButtonEvent event, boolean doubled) {
+        if (tab == Tab.PINGS && event.button() == InputConstants.MOUSE_BUTTON_LEFT && overPingSwatch(event.x(), event.y())) {
+            setFocused(null);
+            picker.open(pingSwatch[0], pingSwatch[1], SporeTheme.CONTROL_H, width, height,
+                    PingPalette.own(Minecraft.getInstance().getUser().getProfileId()));
+            return true;
+        }
+        return super.tabMouseClicked(tab, event, doubled);
+    }
+
+    private boolean overPingSwatch(double x, double y) {
+        return pingSwatch != null
+                && SporeDraw.inside((int) x, (int) y, pingSwatch[0], pingSwatch[1], 20, SporeTheme.CONTROL_H);
+    }
+
+    /** Where the swatch that opens the picker was last drawn, or null; for the client gametest. */
+    public int[] pingSwatchForTest() {
+        return pingSwatch;
+    }
+
+    /** The open picker's square and strip, or null; for the client gametest. */
+    public int[] pickerForTest() {
+        return picker.isOpen() ? picker.areas() : null;
+    }
+
+    /** The middle of the open picker's hex field; for the client gametest. */
+    public int[] pickerHexForTest() {
+        return picker.hexMiddle();
+    }
+
     /** A row's label, after whatever banners go above the row. */
     private Component row(String name) {
         banners.at(name);
@@ -361,20 +488,37 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
 
     // ------------------------------------------------------------- Pings
 
-    /** The way to pay for a custom colour: there while the relay takes payments and none was made. */
+    /** The custom colour's row: the way to pay for it, or that it has been paid for. */
     private void drawUnlockRow(Body body) {
         unlockRow = null;
+        if (TeamLocatorClient.RELAY.hasCustomColor()) {
+            drawUnlocked(body);
+            return;
+        }
         RelaySettings relay = config.relaySettings;
-        if (relay == null || relay.supportLink == null || relay.supportLink.isBlank()
-                || TeamLocatorClient.RELAY.hasCustomColor()) {
+        if (relay == null || relay.supportLink == null || relay.supportLink.isBlank()) {
             return;
         }
         Component title = row("ping_unlock");
+        Component action = RelayLang.text("relay.config.ping_unlock.button");
         unlockRow = new int[] {body.controlX(), body.y() - 4};
-        body.button(title, RelayLang.text("relay.config.ping_unlock.button"),
+        body.button(title, action,
                 RelayLang.text("relay.config.ping_unlock.desc", relay.supportMinimum()),
-                70, () -> true, () -> LinkButton.opener.accept(
+                Math.max(70, body.font().width(action) + 16), () -> true, () -> LinkButton.opener.accept(
                         relay.supportLinkFor(Minecraft.getInstance().getUser().getProfileId())));
+    }
+
+    private void drawUnlocked(Body body) {
+        Component title = row("ping_unlock");
+        body.hoverControlRow();
+        body.graphics().text(body.font(), title, body.x(), body.controlLabelY(), SporeTheme.LABEL_COLOR, false);
+        Component unlocked = RelayLang.text("relay.config.ping_unlock.unlocked");
+        body.graphics().text(body.font(), unlocked,
+                body.controlX() + SporeTheme.CONTROL_W - body.font().width(unlocked),
+                body.controlLabelY(), STATUS_GREEN, false);
+        body.tooltipFor(body.x(), body.controlLabelY() - 2, body.x() + body.font().width(title),
+                body.controlLabelY() + 10, RelayLang.text("relay.config.ping_unlock.unlocked.desc"));
+        body.advance(SporeTheme.ROW_HEIGHT + 2);
     }
 
     /** Where the unlock button was last drawn, or null if it was not; for the client gametest. */
@@ -414,6 +558,7 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
         // player who has paid for it. The colours have no names, so each
         // row is its own hex value and the swatch beside the control shows the current pick --
         // the old "2 / 5" told you nothing about what you were choosing.
+        pingSwatch = null;
         List<String> palette = pingPalette();
         if (!palette.isEmpty()) {
             boolean unlocked = TeamLocatorClient.RELAY.hasCustomColor();
@@ -442,13 +587,14 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
             // before the dropdown's left edge, since the dropdown ends at the panel's padding.
             int swatchX = body.controlX() - 6 - 20;
             int swatchY = body.y() - (SporeTheme.ROW_HEIGHT + 2) - 5;
-            body.graphics().fill(swatchX, swatchY, swatchX + 20, swatchY + SporeTheme.CONTROL_H,
-                    0xFFFFFFFF);
-            body.graphics().fill(swatchX + 1, swatchY + 1, swatchX + 19,
-                    swatchY + SporeTheme.CONTROL_H - 1,
-                    PingPalette.argb(chosen));
-            if (selected == PingPalette.CUSTOM) {
-                drawColorRow(body, "relay.config.ping_custom_color", pingCustomInput, PingPalette.argb(chosen));
+            drawSwatch(body, swatchX, swatchY, PingPalette.argb(chosen));
+            // Only while it is in view: scrolled under the tabs or the footer it takes no click.
+            if (selected == PingPalette.CUSTOM && swatchY >= body.viewTop()
+                    && swatchY + SporeTheme.CONTROL_H <= body.viewBottom()) {
+                pingSwatch = new int[] {swatchX, swatchY};
+                if (overPingSwatch(body.mouseX(), body.mouseY())) {
+                    body.graphics().requestCursor(CursorTypes.POINTING_HAND);
+                }
             }
         }
         drawUnlockRow(body);
@@ -883,14 +1029,18 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
         // panel's padding, so the swatch sits on its left.
         int swatchX = body.controlX(70) - 8 - 20;
         int swatchY = body.y() - SporeTheme.ROW_HEIGHT - 2 - 4;
-        // Rounded like the text box it sits beside. The colour takes the same
-        // radius as the white edge around it, not one less: the pixel of inset
-        // is already what makes that edge visible, and stepping the radius too
-        // would cancel it exactly at the corners.
-        SporeDraw.roundedFill(body.graphics(), swatchX, swatchY, swatchX + 20,
-                swatchY + SporeTheme.CONTROL_H, SporeTheme.CONTROL_RADIUS, 0xFFFFFFFF);
-        SporeDraw.roundedFill(body.graphics(), swatchX + 1, swatchY + 1, swatchX + 19,
-                swatchY + SporeTheme.CONTROL_H - 1, SporeTheme.CONTROL_RADIUS, argb);
+        drawSwatch(body, swatchX, swatchY, argb);
+    }
+
+    /** A colour in a white edge, rounded like the controls it sits beside. */
+    private static void drawSwatch(Body body, int x, int y, int argb) {
+        // The colour takes the same radius as the white edge around it, not one less: the
+        // pixel of inset is already what makes that edge visible, and stepping the radius
+        // too would cancel it exactly at the corners.
+        SporeDraw.roundedFill(body.graphics(), x, y, x + 20, y + SporeTheme.CONTROL_H,
+                SporeTheme.CONTROL_RADIUS, 0xFFFFFFFF);
+        SporeDraw.roundedFill(body.graphics(), x + 1, y + 1, x + 19, y + SporeTheme.CONTROL_H - 1,
+                SporeTheme.CONTROL_RADIUS, argb);
     }
 
     // -------------------------------------------------------- Integrations

@@ -228,7 +228,7 @@ public final class TeammateIconRenderer implements HudElement {
 
         int fade = fadeAlpha(distance);
         if (fade <= 0) {
-            return; // inside the near-fade: too close to be worth a locator, exactly like Xaero
+            return; // closer than the minimum distance, or further than the maximum
         }
 
         // Behind the camera: project() would wrap it round to a bogus on-screen point, so cull it
@@ -320,9 +320,14 @@ public final class TeammateIconRenderer implements HudElement {
     /**
      * Hidden inside the configured hide distance — where the teammate is close enough to simply look
      * at — then fading in over {@link #FADE_LENGTH} blocks so it appears rather than pops. A hide
-     * distance of 0 disables the near-cull entirely and the marker is always drawn.
+     * distance of 0 disables the near-cull entirely. Past the maximum distance, if one is set, it
+     * is hidden again.
      */
     private static int fadeAlpha(double distance) {
+        int thousands = TeamLocatorClient.CONFIG.playerMarkerMaxThousands;
+        if (thousands > 0 && distance > thousands * 1000.0) {
+            return 0;
+        }
         double hideWithin = TeamLocatorClient.CONFIG.playerMarkerHideDistance;
         if (hideWithin <= 0.0) {
             return 255;
@@ -335,6 +340,11 @@ public final class TeammateIconRenderer implements HudElement {
             return 255;
         }
         return (int) Math.round(255.0 * (over / FADE_LENGTH));
+    }
+
+    /** How opaque a marker this far off may be, for the client gametest. */
+    public static int fadeAlphaForTest(double distance) {
+        return fadeAlpha(distance);
     }
 
     /**

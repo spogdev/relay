@@ -344,6 +344,13 @@ public class TeamConfig extends TrustConfig {
     public static final int MARKER_HIDE_MAX = 64;
 
     /**
+     * How far away a teammate may be before their marker is hidden, in thousands of blocks. 0 sets
+     * no limit.
+     */
+    public int playerMarkerMaxThousands = 0;
+    public static final int MARKER_MAX_THOUSANDS = 10;
+
+    /**
      * Show how far away a teammate is, in blocks, beside their marker while it is hovered. On by
      * default: the marker already tells you the direction, and the distance is what turns that into
      * a decision about whether to go to them.
@@ -679,6 +686,7 @@ public class TeamConfig extends TrustConfig {
                 Math.clamp(playerMarkerIdleOpacity, MARKER_OPACITY_MIN, MARKER_OPACITY_MAX);
         playerMarkerHideDistance =
                 Math.clamp(playerMarkerHideDistance, MARKER_HIDE_MIN, MARKER_HIDE_MAX);
+        playerMarkerMaxThousands = Math.clamp(playerMarkerMaxThousands, 0, MARKER_MAX_THOUSANDS);
         // -1 (Infinite) is a valid setting, so only reject values outside the range that are not it.
         if (pingDisplaySeconds != SporeSlider.INFINITE
                 && (pingDisplaySeconds < 1 || pingDisplaySeconds > 600)) {

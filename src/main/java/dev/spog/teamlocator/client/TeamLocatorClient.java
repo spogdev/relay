@@ -95,6 +95,7 @@ public class TeamLocatorClient implements ClientModInitializer {
         RelayCommand.register();
         UpdateChecker.register();
         dev.spog.teamlocator.client.gui.MultiplayerGroupsButton.register();
+        dev.spog.teamlocator.client.gui.PauseGroupsButton.register();
         TestPlayers.register();
         PingRenderer.register();
         dev.spog.teamlocator.client.render.PathRenderer.register();

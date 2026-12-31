@@ -68,13 +68,13 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
 
     /** Which page is showing. */
     public enum Tab implements SporeTab {
-        GENERAL("relay.config.tab.general"),
         LOCATIONS("relay.config.tab.locations"),
         CHAT("relay.config.tab.chat"),
         GROUPS("relay.config.tab.groups"),
         HUD("relay.config.tab.hud"),
         PINGS("relay.config.tab.pings"),
         TOASTS("relay.config.tab.toasts"),
+        GENERAL("relay.config.tab.general"),
         INTEGRATIONS("relay.config.tab.integrations"),
         TRUST("relay.config.tab.trust");
 
@@ -115,7 +115,7 @@ public class TeamLocatorConfigScreen extends SporeConfigScreen<TeamLocatorConfig
     private final SporeTextBox secondaryColorInput;
 
     public TeamLocatorConfigScreen(Screen parent, TeamConfig config) {
-        super(parent, Component.literal("Relay"), tabs(config), Tab.GENERAL);
+        super(parent, Component.literal("Relay"), tabs(config), Tab.LOCATIONS);
         this.parent = parent;
         this.config = config;
 

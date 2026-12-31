@@ -14,6 +14,8 @@ import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestServerConnection;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestDedicatedServerContext;
+import net.minecraft.client.gui.screen.GameMenuScreen;
+import net.minecraft.client.gui.widget.ClickableWidget;
 import net.minecraft.client.gui.screen.TitleScreen;
 import org.lwjgl.glfw.GLFW;
 import net.minecraft.client.gui.screen.multiplayer.MultiplayerScreen;
@@ -155,6 +157,29 @@ public class GroupsGameTest implements FabricClientGameTest {
                 context.runOnClient(client -> check("jeb_".equals(menu.faceTipForTest()),
                         "hovering a face names its player, got " + menu.faceTipForTest()));
                 context.takeScreenshot("relay-groups-face-tooltip");
+
+                // From the pause menu: its small button opens the groups, and closing them goes back.
+                GameMenuScreen pause = context.computeOnClient(client -> new GameMenuScreen(true));
+                context.setScreen(() -> pause);
+                context.waitTicks(3);
+                context.takeScreenshot("relay-pause-menu");
+                ClickableWidget small = context.computeOnClient(client -> pause.children().stream()
+                        .filter(ClickableWidget.class::isInstance).map(ClickableWidget.class::cast)
+                        .filter(widget -> widget.getMessage().getString().equals("Relay Groups"))
+                        .findFirst().orElse(null));
+                check(small != null, "the pause menu has the Groups button");
+                double pauseScale = context.computeOnClient(client -> (double) client.getWindow().getScaleFactor());
+                context.getInput().setCursorPos((small.getX() + small.getWidth() / 2) * pauseScale,
+                        (small.getY() + small.getHeight() / 2) * pauseScale);
+                context.getInput().pressMouse(org.lwjgl.glfw.GLFW.GLFW_MOUSE_BUTTON_LEFT);
+                context.waitTicks(2);
+                context.runOnClient(client -> check(client.currentScreen instanceof RelayMenuScreen,
+                        "the pause menu button opens the Relay menu"));
+                context.runOnClient(client -> client.currentScreen.close());
+                context.waitTicks(2);
+                context.runOnClient(client -> check(client.currentScreen == pause, "closing it goes back to the pause menu"));
+                context.setScreen(() -> menu);
+                context.waitTicks(2);
 
                 // A click on a group's row opens its chat.
                 context.runOnClient(client -> {

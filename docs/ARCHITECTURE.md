@@ -14,7 +14,6 @@ support — including servers that strip the packets a client-side mod would oth
 |---|---|
 | `src/main/java/dev/spog/teamlocator/` | the mod (client-only; `environment: "client"`, no `main` entrypoint) |
 | `relay/` | the relay service — a separate Gradle subproject, plain Java, no Minecraft dependency |
-| `docs/SETUP.md` | hosting the relay: VPS, systemd, Caddy/TLS, troubleshooting |
 
 Mod id `relay`, base package `dev.spog.teamlocator`. Single source set; client classes are guarded
 with `@Environment(EnvType.CLIENT)`. Client config (trust lists, toggles, HUD position, relay URL)

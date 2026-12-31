@@ -318,7 +318,7 @@ public final class Messages {
     public static final class Banner {
         /** general, chat, groups, hud, pings, toasts, integrations or trust. */
         public String tab;
-        /** top, bottom, or the setting or section it goes above; see the relay's README. */
+        /** top, bottom, or the setting or section it goes above. */
         public String before;
         /** The message; {@code [words](groups)} makes words a link to the Groups menu. */
         public String text;

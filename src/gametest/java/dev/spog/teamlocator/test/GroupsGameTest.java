@@ -240,8 +240,9 @@ public class GroupsGameTest implements FabricClientGameTest {
                 context.runOnClient(client -> menu.openMemberMenuForTest("a1", "Notch", 300, 227));
                 context.waitTicks(2);
                 context.runOnClient(client -> check(
-                        menu.lastMenuForTest().equals(java.util.List.of("Nickname", "Transfer Ownership", "Kick")),
-                        "a right click on a member opens Nickname, Transfer Ownership, Kick; got "
+                        menu.lastMenuForTest().equals(java.util.List.of("Nickname", "Make Admin",
+                                "Transfer Ownership", "Kick")),
+                        "a right click on a member opens Nickname, Make Admin, Transfer Ownership, Kick; got "
                                 + menu.lastMenuForTest()));
                 context.takeScreenshot("relay-groups-right-click");
                 context.runOnClient(client -> menu.closeMenuForTest());
@@ -249,6 +250,38 @@ public class GroupsGameTest implements FabricClientGameTest {
                 context.runOnClient(client -> menu.openMemberMenuForTest("a1", "Dinnerbone", 330, 200));
                 context.waitTicks(2);
                 context.takeScreenshot("relay-groups-member-menu");
+
+                // An admin's menu says Remove Admin to the owner.
+                context.runOnClient(client -> {
+                    menu.closeMenuForTest();
+                    Groups.get("a1").admins.add(NOTCH.toString());
+                    menu.openMemberMenuForTest("a1", "Notch", 300, 227);
+                });
+                context.waitTicks(1);
+                context.runOnClient(client -> check(menu.lastMenuForTest().contains("Remove Admin"),
+                        "an admin's menu takes it back; got " + menu.lastMenuForTest()));
+                // And an admin who isn't the owner may kick members, but not the owner or make admins.
+                context.runOnClient(client -> {
+                    menu.closeMenuForTest();
+                    Group raid = Groups.get("b2");
+                    raid.admins.add(client.getUser().getProfileId().toString());
+                    menu.openMemberMenuForTest("b2", "jeb_", 300, 227);
+                });
+                context.waitTicks(1);
+                context.runOnClient(client -> check(
+                        menu.lastMenuForTest().equals(java.util.List.of("Nickname", "Kick")),
+                        "an admin may kick a member; got " + menu.lastMenuForTest()));
+                context.runOnClient(client -> {
+                    menu.closeMenuForTest();
+                    menu.openMemberMenuForTest("b2", "Notch", 300, 227);
+                });
+                context.waitTicks(1);
+                context.runOnClient(client -> {
+                    check(menu.lastMenuForTest().equals(java.util.List.of("Nickname")),
+                            "but not the owner; got " + menu.lastMenuForTest());
+                    Groups.get("a1").admins.clear();
+                    Groups.get("b2").admins.clear();
+                });
 
                 context.runOnClient(client -> {
                     menu.closeMenuForTest();
@@ -347,9 +380,29 @@ public class GroupsGameTest implements FabricClientGameTest {
                 context.waitTicks(2);
                 context.takeScreenshot("relay-groups-settings-not-owner");
 
-                context.runOnClient(client -> settings.openTabForTest(RelayMenuScreen.Tab.INVITES));
+                context.runOnClient(client -> {
+                    var crowd = new java.util.ArrayList<Group.Member>();
+                    for (String name : java.util.List.of("Dinnerbone", "Alex", "Steve", "Grumm")) {
+                        crowd.add(member(UUID.randomUUID(), name));
+                    }
+                    Groups.inviteForTest(new Groups.Invite("h7", "Miners", "Test Server",
+                            TeamConfig.currentRelayScope(), "Notch", NOTCH.toString(), true, crowd));
+                    settings.openTabForTest(RelayMenuScreen.Tab.INVITES);
+                });
                 context.waitTicks(2);
                 context.takeScreenshot("relay-groups-invites");
+                // Other servers' invites are behind the separator, their address shown on hover.
+                context.getInput().setCursorPos(ELSEWHERE_X, ELSEWHERE_Y);
+                context.getInput().pressMouse(com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT);
+                context.waitTicks(2);
+                context.takeScreenshot("relay-groups-invites-elsewhere");
+                context.getInput().setCursorPos(420, 191);
+                context.waitTicks(2);
+                context.runOnClient(client -> check(settings.faceTipForTest() != null
+                        && settings.faceTipForTest().startsWith("5.6.7.8"),
+                        "hovering another server's invite shows its address, got " + settings.faceTipForTest()));
+                context.waitTicks(2);
+                context.takeScreenshot("relay-groups-invites-address");
 
                 context.setScreen(() -> null);
                 context.waitTicks(1);

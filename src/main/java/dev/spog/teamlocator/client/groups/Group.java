@@ -25,6 +25,8 @@ public final class Group {
     public List<Member> members = new ArrayList<>();
     /** Invited and not yet answered. */
     public List<Member> invited = new ArrayList<>();
+    /** The UUIDs of members the owner made admins: they may kick members, and always invite. */
+    public List<String> admins = new ArrayList<>();
 
     public static final class Member {
         public String id;
@@ -37,6 +39,10 @@ public final class Group {
 
     public boolean ownedBy(UUID player) {
         return player != null && player.toString().equals(owner);
+    }
+
+    public boolean isAdmin(UUID player) {
+        return player != null && admins != null && admins.contains(player.toString());
     }
 
     public boolean has(UUID player) {

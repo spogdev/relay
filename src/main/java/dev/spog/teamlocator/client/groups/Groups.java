@@ -136,18 +136,23 @@ public final class Groups {
 
     /** Whether {@code g} is a group on the server this player is on. */
     public static boolean isHere(Group g) {
+        return isHere(g.server);
+    }
+
+    /** Whether {@code server}, a relay scope, is the one this player is on. */
+    public static boolean isHere(String server) {
         String scope = TeamConfig.currentRelayScope();
         // Every singleplayer world goes by one name, so a group there is not this world's.
         if (scope == null || scope.equals("singleplayer")) {
             return false;
         }
-        if (scope.equals(g.server)) {
+        if (scope.equals(server)) {
             return true;
         }
         // Some networks hand out a different IP per connection; the address typed stays the same.
         Map<String, String> typed = TeamLocatorClient.CONFIG.serverAddresses;
         String mine = typed.get(scope);
-        return mine != null && mine.equalsIgnoreCase(typed.get(g.server));
+        return mine != null && mine.equalsIgnoreCase(typed.get(server));
     }
 
     /** Whether {@code player} owns one of this player's groups on the server they are on. */
@@ -317,6 +322,10 @@ public final class Groups {
 
     public static void kick(Group g, UUID player) {
         send("group-kick", "group", g.id, "player", player.toString());
+    }
+
+    public static void setAdmin(Group g, UUID player, boolean on) {
+        send("group-admin", "group", g.id, "player", player.toString(), "admin", on);
     }
 
     public static void transfer(Group g, UUID player) {

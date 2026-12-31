@@ -153,6 +153,9 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
     private int chatScroll;
     /** The chat as drawn, gliding after {@link #chatScroll}. */
     private final Glide chatGlide = new Glide();
+    /** The Groups page that was showing at the last tab change, for it to slide away as. */
+    private String leftSettings;
+    private String leftChat;
     /** The chat window, for the scroll wheel, and how far back it can go. */
     private int[] chatArea;
     private int chatMax;
@@ -343,12 +346,24 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
         askToLeave(Groups.get(group));
     }
 
+    private static Group find(String id) {
+        return id != null ? Groups.get(id) : null;
+    }
+
     @Override
     protected void onTabChanged(Tab tab) {
+        leftSettings = settingsFor;
+        leftChat = chatFor;
         settingsFor = null;
         chatFor = null;
         renaming = null;
         nicknaming = null;
+    }
+
+    /** The pages slide across on a tab change, as the config's do. */
+    @Override
+    protected boolean slidesBetweenTabs() {
+        return true;
     }
 
     @Override
@@ -360,8 +375,11 @@ public class RelayMenuScreen extends SporeConfigScreen<RelayMenuScreen.Tab> {
             case INVITES -> drawInvites(body);
             case BLOCKED -> drawBlocked(body);
             case GROUPS -> {
-                Group open = settingsFor != null ? Groups.get(settingsFor) : null;
-                Group chat = chatFor != null ? Groups.get(chatFor) : null;
+                // Drawn while another tab is open, this is the page sliding away: the one that
+                // was showing, though changing tab has since closed it.
+                boolean leaving = activeTab() != Tab.GROUPS;
+                Group open = find(leaving ? leftSettings : settingsFor);
+                Group chat = find(leaving ? leftChat : chatFor);
                 if (open != null) {
                     drawSettings(body, open);
                 } else if (chat != null) {

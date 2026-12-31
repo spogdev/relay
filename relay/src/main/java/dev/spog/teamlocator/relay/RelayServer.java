@@ -120,7 +120,7 @@ public final class RelayServer extends WebSocketServer {
     void supporterChanged(UUID player) {
         Session s = registry.byUuid(player);
         if (s != null && s.protocolVersion() >= Messages.CLIENT_CONFIG_VERSION) {
-            registry.send(s, new Messages.Supporter(supporters.has(player)));
+            registry.send(s, new Messages.Supporter(mayChooseColor(player)));
         }
     }
 
@@ -130,7 +130,12 @@ public final class RelayServer extends WebSocketServer {
      */
     String forcedColor(UUID player, String requested) {
         String forced = dashboard.pingColor(player);
-        return forced != null ? forced : supporters.has(player) ? requested : null;
+        return forced != null ? forced : mayChooseColor(player) ? requested : null;
+    }
+
+    /** Whether this player has paid to choose their colour, and the settings still allow it. */
+    private boolean mayChooseColor(UUID player) {
+        return clientConfig.current().customColors && supporters.has(player);
     }
 
     /** Archive old group chat here from now on. Call before {@link #storeGroupsIn}. */
@@ -160,6 +165,8 @@ public final class RelayServer extends WebSocketServer {
         for (Session s : registry.allSessions()) {
             if (s.protocolVersion() >= Messages.CLIENT_CONFIG_VERSION) {
                 registry.send(s, clientConfig.current());
+                // The change may have given or taken a colour they paid for.
+                registry.send(s, new Messages.Supporter(mayChooseColor(s.uuid())));
             }
         }
     }
@@ -355,7 +362,7 @@ public final class RelayServer extends WebSocketServer {
                 registry.register(session);
                 boolean current = session.protocolVersion() >= Messages.CLIENT_CONFIG_VERSION;
                 registry.send(session, new Messages.AuthOk(verified.toString(),
-                        current ? clientConfig.current() : null, current && supporters.has(verified)));
+                        current ? clientConfig.current() : null, current && mayChooseColor(verified)));
                 // Populate the newcomer's HUD immediately with anyone already sharing with them.
                 router.sendInitialSnapshot(session);
                 // Their groups' other members see them come online. Their own copy of their

@@ -15,7 +15,8 @@
     "client.LanguageManagerMixin",
     "client.KeybindContentsMixin",
     "client.ConnectScreenMixin",
-    "client.MouseHandlerMixin"
+    "client.MouseHandlerMixin",
+    "client.PauseScreenMixin"
   ],
   "injectors": {
     "defaultRequire": 1

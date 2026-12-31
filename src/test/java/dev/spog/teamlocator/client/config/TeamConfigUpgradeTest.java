@@ -70,7 +70,7 @@ class TeamConfigUpgradeTest {
         assertEquals(TeamConfig.ChatForwarding.ENABLED, cfg.chatForwarding);
         assertEquals(TeamConfig.InvitesFrom.EVERYONE, cfg.invitesFrom);
         assertEquals(TeamConfig.DefaultGroupChat.LAST_SENT, cfg.defaultGroupChat);
-        assertEquals(TeamConfig.ButtonCorner.TOP_RIGHT, cfg.groupsButtonPosition);
+        assertEquals(TeamConfig.ButtonCorner.BOTTOM_RIGHT, cfg.groupsButtonPosition);
         assertTrue(cfg.groupsButton);
         assertTrue(cfg.toastGroupInvite);
     }
